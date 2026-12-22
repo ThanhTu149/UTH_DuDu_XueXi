@@ -14,7 +14,8 @@ import {
 import fs from 'node:fs';
 import path from 'node:path';
 import type { DesktopLoginResult, DesktopSyncResult } from '../src/types';
-import { UTH_ORIGIN, checkUthAuth, logoutUth, syncUth } from './uth';
+import { clearUthAccount, getUthAccountHint, loadUthAccount, saveUthAccount } from './credentials';
+import { UTH_ORIGIN, checkUthAuth, loginWithCredentials, logoutUth, syncUth } from './uth';
 
 const ISLAND_COMPACT_WIDTH = 360;
 const ISLAND_COMPACT_HEIGHT = 360;
@@ -194,7 +195,7 @@ function createIslandWindow(): BrowserWindow {
     alwaysOnTop: true,
     hasShadow: false,
     show: false,
-    title: 'DuDu x UTH',
+    title: 'DuDu × UTH',
     icon: path.join(distDir, 'icon128.png'),
     backgroundColor: '#00000000',
     webPreferences: {
@@ -322,7 +323,7 @@ function openDashboard(hash = '#/overview'): void {
     minWidth: 1020,
     minHeight: 700,
     show: false,
-    title: 'DuDu x UTH',
+    title: 'DuDu × UTH',
     icon: path.join(distDir, 'icon128.png'),
     backgroundColor: '#f6f4ee',
     autoHideMenuBar: true,
@@ -399,7 +400,7 @@ function loginUth(): Promise<DesktopLoginResult> {
       minWidth: 860,
       minHeight: 620,
       show: false,
-      title: 'Đăng nhập UTH — DuDu x UTH',
+      title: 'Đăng nhập UTH — DuDu × UTH',
       icon: path.join(distDir, 'icon128.png'),
       autoHideMenuBar: true,
       backgroundColor: '#f6f4ee',
@@ -427,6 +428,28 @@ function loginUth(): Promise<DesktopLoginResult> {
   });
 }
 
+/**
+ * Đồng bộ UTH; nếu phiên hết hạn mà có tài khoản đã lưu mã hoá thì tự đăng nhập lại rồi thử lại.
+ * Đây là cơ chế "tự lưu đăng nhập" — người dùng không phải nhập lại mỗi lần mở app.
+ */
+async function syncWithAutoLogin(): Promise<DesktopSyncResult> {
+  let result = await syncUth();
+  if (result.status !== 'need-login') return result;
+  const saved = await loadUthAccount();
+  if (!saved) return result;
+  const login = await loginWithCredentials(saved.username, saved.password);
+  if (!login.ok) {
+    return {
+      ok: false,
+      status: 'need-login',
+      autoLoginFailed: true,
+      message: `Không tự đăng nhập được bằng tài khoản đã lưu (${saved.username}): ${login.message}`,
+    };
+  }
+  result = await syncUth();
+  return result;
+}
+
 // ---------------------------------------------------------------------------
 // Tray + app lifecycle
 // ---------------------------------------------------------------------------
@@ -437,10 +460,10 @@ function buildTray(): void {
     ? nativeImage.createFromPath(iconPath)
     : nativeImage.createEmpty();
   tray = new Tray(image);
-  tray.setToolTip('DuDu x UTH — học tập thông minh');
+  tray.setToolTip('DuDu × UTH — học tập thông minh');
   tray.setContextMenu(
     Menu.buildFromTemplate([
-      { label: 'Mở / thu gọn đảo DuDu x UTH', click: () => toggleIsland() },
+      { label: 'Mở / thu gọn widget DuDu × UTH', click: () => toggleIsland() },
       { label: 'Đưa widget về bên trái màn hình', click: () => resetIslandPosition() },
       { label: 'Mở bảng điều khiển', click: () => openDashboard('#/overview') },
       { label: 'Đồng bộ UTH', click: () => triggerSyncFromTray() },
@@ -449,7 +472,7 @@ function buildTray(): void {
         label: shortcutAvailable ? `Phím tắt: ${TOGGLE_SHORTCUT}` : 'Phím tắt: Alt+Shift+D (đang bị chiếm)',
         enabled: false,
       },
-      { label: 'Thoát DuDu x UTH', click: () => app.quit() },
+      { label: 'Thoát DuDu × UTH', click: () => app.quit() },
     ]),
   );
   tray.on('double-click', () => openDashboard('#/overview'));
@@ -481,11 +504,46 @@ function registerIpc(): void {
   ipcMain.handle('dudu:uth:sync', async (): Promise<DesktopSyncResult> => {
     // Gộp các lời gọi đồng bộ song song để không mở nhiều luồng fetch cùng lúc.
     if (!syncInFlight) {
-      syncInFlight = syncUth().finally(() => {
+      syncInFlight = syncWithAutoLogin().finally(() => {
         syncInFlight = null;
       });
     }
     return syncInFlight;
+  });
+  ipcMain.handle(
+    'dudu:uth:login-password',
+    async (
+      _event,
+      payload: { username?: string; password?: string; remember?: boolean } | undefined,
+    ): Promise<DesktopLoginResult> => {
+      const username = String(payload?.username ?? '').trim();
+      const password = String(payload?.password ?? '');
+      if (!username || !password) {
+        return { ok: false, status: 'error', message: 'Nhập tài khoản và mật khẩu UTH trước đã nhé.' };
+      }
+      const result = await loginWithCredentials(username, password);
+      if (result.ok) {
+        if (payload?.remember !== false) {
+          const saved = await saveUthAccount(username, password);
+          if (!saved.ok) {
+            return {
+              ok: true,
+              status: 'logged-in',
+              saved: false,
+              message: `${result.message} ${saved.message ?? 'Chưa lưu được mật khẩu để tự đăng nhập lại.'}`,
+            };
+          }
+          return { ...result, saved: true };
+        } else {
+          clearUthAccount();
+          return { ...result, saved: false };
+        }
+      }
+      return result;
+    },
+  );
+  ipcMain.handle('dudu:uth:account', async () => {
+    return getUthAccountHint();
   });
   ipcMain.handle('dudu:uth:login', async (): Promise<DesktopLoginResult> => {
     return loginUth();
@@ -498,17 +556,23 @@ function registerIpc(): void {
     }
   });
   ipcMain.handle('dudu:uth:logout', async () => {
+    clearUthAccount();
     return logoutUth();
   });
   ipcMain.handle('dudu:notify', (_event, payload: { title?: string; body?: string } | undefined) => {
     if (!Notification.isSupported()) return;
     const notice = new Notification({
-      title: payload?.title || 'DuDu x UTH',
+      title: payload?.title || 'DuDu × UTH',
       body: payload?.body || '',
       icon: path.join(distDir, 'icon128.png'),
     });
     notice.on('click', () => openDashboard('#/calendar'));
     notice.show();
+  });
+  ipcMain.handle('dudu:open-external', async (_event, url: unknown) => {
+    if (typeof url !== 'string' || !/^https:\/\/courses\.ut\.edu\.vn\//i.test(url)) return false;
+    await shell.openExternal(url);
+    return true;
   });
 }
 
@@ -516,7 +580,7 @@ const gotLock = app.requestSingleInstanceLock();
 if (!gotLock) {
   app.quit();
 } else {
-  app.setName('DuDu x UTH');
+  app.setName('DuDu × UTH');
   if (process.platform === 'win32') app.setAppUserModelId('com.dudu.uth');
 
   app.on('second-instance', () => {

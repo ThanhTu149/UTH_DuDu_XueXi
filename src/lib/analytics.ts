@@ -39,6 +39,9 @@ export interface AttentionItem {
   meta: string;
   dueAt?: string;
   assessmentId?: string;
+  taskId?: string;
+  /** Link trực tiếp tới hoạt động UTH (nếu lịch/ghi chú có); fallback mở dashboard. */
+  url?: string;
   targetView: 'course' | 'grades' | 'calendar';
 }
 
@@ -206,6 +209,19 @@ export function getLowAssessments(snapshot: Snapshot): LowAssessment[] {
   return rows.sort((a, b) => a.score10 - b.score10);
 }
 
+/**
+ * Mỗi môn chỉ giữ đầu điểm yếu nhất — tránh một môn nhiều quiz thấp làm ngập
+ * Radar / Cần cải thiện. Danh sách đầy đủ vẫn lọc được trong bảng Điểm số.
+ */
+export function getWeakestLowAssessments(snapshot: Snapshot): LowAssessment[] {
+  const byCourse = new Map<string, LowAssessment>();
+  for (const row of getLowAssessments(snapshot)) {
+    const current = byCourse.get(row.courseId);
+    if (!current || row.score10 < current.score10) byCourse.set(row.courseId, row);
+  }
+  return [...byCourse.values()].sort((a, b) => a.score10 - b.score10);
+}
+
 export function upcomingAssessments(snapshot: Snapshot, now: Date = new Date()): LowAssessment[] {
   const rows: LowAssessment[] = [];
   for (const course of snapshot.courses) {
@@ -229,7 +245,11 @@ export function upcomingAssessments(snapshot: Snapshot, now: Date = new Date()):
   );
 }
 
-export function getAttentionItems(snapshot: Snapshot, now: Date = new Date()): AttentionItem[] {
+export function getAttentionItems(
+  snapshot: Snapshot,
+  now: Date = new Date(),
+  options: { ignoreDismissals?: boolean } = {},
+): AttentionItem[] {
   const items: AttentionItem[] = [];
   const threshold = snapshot.settings.lowGradeThreshold;
   const courseById = new Map(snapshot.courses.map((c) => [c.id, c]));
@@ -257,11 +277,13 @@ export function getAttentionItems(snapshot: Snapshot, now: Date = new Date()): A
       meta: formatDue(row.assessment.dueAt as string, now),
       dueAt: row.assessment.dueAt,
       assessmentId: row.assessment.id,
+      url: row.assessment.url,
       targetView: 'course',
     });
   }
 
   for (const course of snapshot.courses) {
+    let weakestLow: { assessment: Assessment; score10: number } | null = null;
     for (const assessment of course.assessments) {
       if (assessment.status === 'missing' && !assessment.dueAt) {
         items.push({
@@ -274,24 +296,34 @@ export function getAttentionItems(snapshot: Snapshot, now: Date = new Date()): A
           detail: `Chưa nộp · trọng số ${assessment.weight}%`,
           meta: 'Chưa hoàn thành',
           assessmentId: assessment.id,
+          url: assessment.url,
           targetView: 'course',
         });
       }
       const score10 = assessmentScore10(assessment);
-      if (score10 !== null && score10 < threshold) {
-        items.push({
-          id: `low-${assessment.id}`,
-          kind: 'low-score',
-          priority: score10 < threshold - 1 ? 'high' : 'medium',
-          title: `${assessment.name} chỉ đạt ${score10.toFixed(1)}/10`,
-          courseId: course.id,
-          courseName: course.shortName || course.name,
-          detail: `Trọng số ${assessment.weight}% · dưới ngưỡng ${threshold.toFixed(1)}`,
-          meta: assessment.note || 'Điểm thấp',
-          assessmentId: assessment.id,
-          targetView: 'grades',
-        });
+      // Trọng số 0 không kéo GPA / không vào Radar — cũng không được chiếm suất
+      // "điểm yếu nhất môn" thay cho đầu điểm thật.
+      if (assessment.weight > 0 && score10 !== null && score10 < threshold) {
+        if (!weakestLow || score10 < weakestLow.score10) weakestLow = { assessment, score10 };
       }
+    }
+    // Mỗi môn chỉ đưa đầu điểm yếu nhất vào "Cần xử lý" để danh sách không bị
+    // nhấn chìm bởi hàng chục đầu điểm nhỏ của cùng một môn.
+    if (weakestLow) {
+      const { assessment, score10 } = weakestLow;
+      items.push({
+        id: `low-${assessment.id}`,
+        kind: 'low-score',
+        priority: score10 < threshold - 1 ? 'high' : 'medium',
+        title: `${assessment.name} chỉ đạt ${score10.toFixed(1)}/10`,
+        courseId: course.id,
+        courseName: course.shortName || course.name,
+        detail: `Trọng số ${assessment.weight}% · dưới ngưỡng ${threshold.toFixed(1)}`,
+        meta: assessment.note || 'Điểm thấp',
+        assessmentId: assessment.id,
+        url: assessment.url,
+        targetView: 'grades',
+      });
     }
   }
 
@@ -312,17 +344,42 @@ export function getAttentionItems(snapshot: Snapshot, now: Date = new Date()): A
       detail: task.detail || 'Deadline tự thêm',
       meta: formatDue(task.dueAt, now),
       dueAt: task.dueAt,
+      taskId: task.id,
+      url: task.url,
       targetView: 'calendar',
     });
   }
 
-  return items.sort((a, b) => {
+  // Ưu tiên việc còn kịp xoay: hạn trong 24h → 72h → mới quá hạn → điểm thấp → hạn xa.
+  // Việc quá hạn không được đẩy bài còn 2 giờ ra khỏi 3 ô đầu của widget.
+  const actionBucket = (item: AttentionItem): number => {
+    if (item.kind === 'low-score') return 3;
+    if (!item.dueAt) return 2;
+    const due = Date.parse(item.dueAt);
+    if (!Number.isFinite(due)) return 3;
+    const hours = (due - now.getTime()) / 3_600_000;
+    if (hours >= 0 && hours <= 24) return 0;
+    if (hours > 24 && hours <= 72) return 1;
+    if (hours < 0) return 2;
+    return 4;
+  };
+  const sorted = items.sort((a, b) => {
+    const bucket = actionBucket(a) - actionBucket(b);
+    if (bucket !== 0) return bucket;
     const p = PRIORITY_ORDER[a.priority] - PRIORITY_ORDER[b.priority];
     if (p !== 0) return p;
     if (a.dueAt && b.dueAt) return new Date(a.dueAt).getTime() - new Date(b.dueAt).getTime();
     if (a.dueAt) return -1;
     if (b.dueAt) return 1;
     return a.id.localeCompare(b.id);
+  });
+  if (options.ignoreDismissals) return sorted;
+  const handled = snapshot.attention?.handled ?? {};
+  const snoozed = snapshot.attention?.snoozed ?? {};
+  return sorted.filter((item) => {
+    if (handled[item.id]) return false;
+    const snoozedUntil = snoozed[item.id];
+    return !(snoozedUntil && Date.parse(snoozedUntil) > now.getTime());
   });
 }
 

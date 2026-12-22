@@ -1,4 +1,4 @@
-export type AppView = 'overview' | 'courses' | 'course' | 'grades' | 'calendar' | 'planner' | 'settings';
+export type AppView = 'overview' | 'tonight' | 'courses' | 'course' | 'grades' | 'calendar' | 'planner' | 'settings';
 
 export interface Route {
   view: AppView;
@@ -13,6 +13,8 @@ export function parseHash(hash: string): Route {
   switch (head) {
     case 'overview':
       return { view: 'overview' };
+    case 'tonight':
+      return { view: 'tonight' };
     case 'courses':
       return tail ? { view: 'course', courseId: tail } : { view: 'courses' };
     case 'grades':

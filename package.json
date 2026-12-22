@@ -1,8 +1,8 @@
 {
   "name": "dudu-x-uth",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
-  "description": "DuDu x UTH — widget vuông nổi bên trái màn hình theo dõi tiến độ học tập cho sinh viên UTH.",
+  "description": "DuDu × UTH — widget học tập v2 cho sinh viên UTH: việc ưu tiên, đồng bộ UTH tin cậy, kế hoạch tối nay và tự đăng nhập an toàn.",
   "type": "module",
   "main": "dist-electron/main.cjs",
   "license": "MIT",

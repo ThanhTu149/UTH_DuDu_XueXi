@@ -14,7 +14,7 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, ErrorBound
   }
 
   componentDidCatch(error: Error, info: ErrorInfo): void {
-    console.error('DuDu x UTH render error', error, info);
+    console.error('DuDu × UTH render error', error, info);
   }
 
   render(): ReactNode {
@@ -22,7 +22,7 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, ErrorBound
       return (
         <div className="crash-screen">
           <div className="crash-card">
-            <span className="page-eyebrow">DuDu x UTH</span>
+            <span className="page-eyebrow">DuDu × UTH</span>
             <h1>Ơ, giao diện gặp lỗi rồi.</h1>
             <p>
               Dữ liệu của bạn vẫn nằm trên máy, không mất đâu. Thử tải lại trang; nếu vẫn lỗi, hãy kiểm tra
@@ -38,9 +38,10 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, ErrorBound
                 className="btn btn-ghost"
                 onClick={() => {
                   try {
-                    window.localStorage.removeItem('dudu.snapshot.v1');
-                    window.localStorage.removeItem('dudu.planner.v1');
-                    window.localStorage.removeItem('dudu.notified.v1');
+          window.localStorage.removeItem('dudu.snapshot.v1');
+          window.localStorage.removeItem('dudu.planner.v1');
+          window.localStorage.removeItem('dudu.notified.v1');
+          window.localStorage.setItem('dudu.demoPinned.v1', '1');
                   } catch {
                     // Bỏ qua nếu localStorage không truy cập được.
                   }

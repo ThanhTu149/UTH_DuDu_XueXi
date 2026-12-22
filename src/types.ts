@@ -87,6 +87,12 @@ export interface Settings {
   reminders: boolean;
 }
 
+/** Các việc người dùng đã hoãn nhắc hoặc đánh dấu xử lý ngay trên widget. */
+export interface AttentionDismissals {
+  handled?: Record<string, string>;
+  snoozed?: Record<string, string>;
+}
+
 export interface Snapshot {
   version: 1;
   source: SourceMode;
@@ -98,6 +104,51 @@ export interface Snapshot {
   studyLog: StudyDay[];
   settings: Settings;
   warnings?: string[];
+  /** Trạng thái lần đồng bộ gần nhất — để UI không báo "Đã đồng bộ" khi chỉ đọc được một phần. */
+  sync?: SnapshotSync;
+  attention?: AttentionDismissals;
+}
+
+export interface SnapshotSync {
+  at: string;
+  partial: boolean;
+  gradesAt: string | null;
+  calendarAt: string | null;
+  calendarOk: boolean;
+  coursesTotal: number;
+  coursesUpdated: number;
+  coursesFailed: number;
+  /** Những thay đổi đáng chú ý so với lần đồng bộ trước (chỉ khi đã có dữ liệu UTH trước đó). */
+  changes?: SyncChange[];
+}
+
+export type SyncChangeKind =
+  | 'grade-added'
+  | 'grade-changed'
+  | 'deadline-added'
+  | 'deadline-moved'
+  | 'deadline-removed'
+  | 'course-added'
+  | 'course-removed';
+
+export interface SyncChange {
+  id: string;
+  kind: SyncChangeKind;
+  text: string;
+  courseId?: string;
+  courseName?: string;
+}
+
+/** Báo cáo từng phần của một lần quét UTH; dùng để giữ dữ liệu cũ cho phần lỗi. */
+export interface UthSyncReport {
+  at: string;
+  coursesTotal: number;
+  coursesOk: string[];
+  coursesFailed: string[];
+  coursesEmpty: string[];
+  calendarOk: boolean;
+  calendarError?: string;
+  profileOk: boolean;
 }
 
 /** Dữ liệu thô do Electron main gửi về sau khi quét courses.ut.edu.vn. */
@@ -108,19 +159,24 @@ export interface UthSyncPayload {
   tasks?: TaskItem[];
   profile?: Partial<StudentProfile>;
   warnings?: string[];
+  report?: UthSyncReport;
 }
 
-export type DesktopSyncStatus = 'synced' | 'need-login' | 'error' | 'cancelled' | 'not-desktop';
+export type DesktopSyncStatus = 'synced' | 'partial' | 'need-login' | 'error' | 'cancelled' | 'not-desktop';
 
 export interface DesktopSyncResult {
   ok: boolean;
   status: DesktopSyncStatus;
   message: string;
   payload?: UthSyncPayload;
+  /** need-login nhưng đã thử tự đăng nhập bằng tài khoản lưu và thất bại. */
+  autoLoginFailed?: boolean;
 }
 
 export interface DesktopLoginResult {
   ok: boolean;
   status: 'logged-in' | 'cancelled' | 'error' | 'not-desktop';
   message: string;
+  /** Chỉ dùng cho luồng nhập tài khoản: mật khẩu có được lưu mã hoá hay không. */
+  saved?: boolean;
 }

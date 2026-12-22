@@ -1,4 +1,5 @@
 import {
+  AlertTriangle,
   ArrowRight,
   ArrowUpRight,
   BookMarked,
@@ -7,8 +8,10 @@ import {
   Flame,
   GraduationCap,
   ListChecks,
+  MoonStar,
   Plus,
   ShieldCheck,
+  Sparkles,
   Sprout,
   Target,
 } from 'lucide-react';
@@ -17,7 +20,7 @@ import {
   computeGpa,
   computeHealth,
   getAttentionItems,
-  getLowAssessments,
+  getWeakestLowAssessments,
   getStudyStreak,
   getWeekStudy,
   healthCopy,
@@ -60,6 +63,16 @@ function attentionHref(item: AttentionItem): string {
   return '#/overview';
 }
 
+const CHANGE_LABEL: Record<string, string> = {
+  'grade-added': 'Điểm mới',
+  'grade-changed': 'Điểm đổi',
+  'deadline-added': 'Hạn mới',
+  'deadline-moved': 'Hạn dời',
+  'deadline-removed': 'Hết hạn',
+  'course-added': 'Môn mới',
+  'course-removed': 'Môn ẩn',
+};
+
 function weekTotalLabel(total: number, goal: number): { total: string; goal: string } {
   return { total: formatMinutesWords(total), goal: formatMinutesWords(goal) };
 }
@@ -78,10 +91,13 @@ export function Dashboard({
   const hasGrades = gpa.gpa10 != null;
   const healthValue = hasGrades ? health : null;
   const healthLabel = hasGrades ? healthCopy(health) : 'Chưa có điểm';
+  const healthSub = hasGrades
+    ? `${healthLabel} · ${gpa.scoredCourses}/${snapshot.courses.length} môn có điểm`
+    : 'Chưa có điểm';
   const creditsEstimated = snapshot.courses.some((course) => course.creditsEstimated);
   const attention = getAttentionItems(snapshot, now);
   const important = attention.filter((item) => item.priority === 'urgent' || item.priority === 'high');
-  const lows = getLowAssessments(snapshot);
+  const lows = getWeakestLowAssessments(snapshot);
   const threshold = snapshot.settings.lowGradeThreshold;
   const first = snapshot.profile.name.trim().split(/\s+/).slice(-1)[0] || snapshot.profile.name;
   const creditsPct = snapshot.profile.creditsGoal
@@ -116,57 +132,123 @@ export function Dashboard({
     Math.min(10, Math.max(snapshot.settings.targetGpa, (gpa.gpa10 ?? snapshot.settings.targetGpa) + 0.2)),
   );
   const gpa10 = gpa.gpa10;
+  const nextAction = attention[0] ?? null;
+  const nextHref = nextAction ? nextAction.url ?? attentionHref(nextAction) : '#/tonight';
+  const nextCta = nextAction ? (nextAction.kind === 'low-score' ? 'Xem điểm yếu' : 'Xem bài tập') : 'Tối nay học gì?';
+  const syncInfo = snapshot.source === 'uth' ? snapshot.sync : undefined;
+  const partial = snapshot.source === 'uth' && syncInfo?.partial === true;
+  const syncChanges = snapshot.source === 'uth' ? syncInfo?.changes ?? [] : [];
+  const nextMessage = nextAction
+    ? `DuDu nhắc bạn ${nextAction.kind === 'low-score' ? 'ôn lại' : 'xử lý'} ${nextAction.title}${nextAction.courseName ? ` · ${nextAction.courseName}` : ''}.`
+    : 'Hôm nay chưa có việc gì gấp — thở nhẹ rồi chọn việc tiếp theo nhé.';
   const sparkValues = gpa10 == null
     ? [0, 0, 0, 0, 0]
     : [0.5, 0.3, 0.35, 0.2, 0.12, 0.05, 0].map((offset) => gpa10 - offset);
 
   return (
     <div className="page dashboard">
-      <section className="hero">
+      <section className={`hero${partial ? ' hero-partial' : ''}`}>
         <div className="hero-copy">
-          {snapshot.source === 'demo' ? (
-            <DemoBadge show />
-          ) : (
-            <span className="hero-live-chip">Đã đồng bộ UTH</span>
-          )}
+          <div className="hero-badges">
+            {snapshot.source === 'demo' ? (
+              <DemoBadge show />
+            ) : (
+              <span className={`hero-live-chip${partial ? ' hero-live-partial' : ''}`}>
+                {partial ? 'Đồng bộ một phần' : 'Đã đồng bộ UTH'}
+              </span>
+            )}
+            {nextAction?.priority === 'urgent' && (
+              <span className="hero-urgent-chip"><AlertTriangle size={12} /> {nextAction.meta}</span>
+            )}
+          </div>
           <h1 className="hero-greeting">
-            {greetingFor(now)}, {first} <span aria-hidden="true">👋</span>
+            {greetingFor(now)}, {first} ơi!
           </h1>
           <p className="hero-meta">
-            {formatLongDate(now)} · {snapshot.profile.termLabel}
+            {formatLongDate(now)} · {snapshot.profile.termLabel} · {gpa.scoredCourses}/{snapshot.courses.length} môn có điểm
           </p>
-        </div>
-        <div className="hero-health">
-          <Ring
-            size={94}
-            value={healthValue ?? 0}
-            color="#1ed3ad"
-            stroke={8}
-            ariaLabel={healthValue == null ? 'Chưa có điểm để tính sức khỏe học kỳ' : `Sức khỏe học kỳ ${health} trên 100`}
-          >
-            <div className="hero-ring-number">
-              <strong>{healthValue ?? '—'}</strong>
-              {healthValue != null && <span>/100</span>}
-            </div>
-          </Ring>
-          <div className="hero-health-copy">
-            <span className="hero-health-label">Sức khỏe học kỳ</span>
-            <strong className="hero-health-copy-main">{healthLabel}</strong>
+          <p className="hero-next-message">{nextMessage}</p>
+          <div className="hero-actions">
+            <a
+              className="btn hero-cta"
+              href={nextHref}
+              {...(nextAction?.url ? { target: '_blank', rel: 'noreferrer' } : {})}
+            >
+              {nextCta} <ArrowRight size={15} />
+            </a>
+            <a className="btn hero-cta-ghost" href="#/tonight">
+              <MoonStar size={15} /> Tối nay học gì?
+            </a>
           </div>
+        </div>
+        <div className="hero-avatar" aria-hidden={false}>
+          <span className="hero-avatar-orbit hero-avatar-orbit-a" aria-hidden="true" />
+          <span className="hero-avatar-orbit hero-avatar-orbit-b" aria-hidden="true" />
+          <span className="hero-avatar-disc">
+            <img src="./brand/dudu-avatar.png" alt={`Avatar ${snapshot.profile.name}`} width={176} height={176} />
+          </span>
+          <span className="hero-avatar-dot" aria-hidden="true" />
         </div>
       </section>
 
+      {partial && (
+        <div className="sync-banner" role="status">
+          <AlertTriangle size={16} />
+          <div>
+            <strong>Lần đồng bộ gần nhất chỉ đọc được một phần.</strong>{' '}
+            <span>
+              {syncInfo?.coursesUpdated ?? 0}/{syncInfo?.coursesTotal ?? snapshot.courses.length} môn có dữ liệu điểm
+              {syncInfo?.calendarOk ? ' · lịch đã cập nhật' : ' · lịch chưa cập nhật'} — dữ liệu cũ của phần lỗi vẫn được giữ.
+              {snapshot.warnings?.length ? ` Còn ${snapshot.warnings.length} cảnh báo nhỏ.` : ''}
+            </span>{' '}
+            <a href="#/settings">Xem chi tiết</a>
+          </div>
+        </div>
+      )}
+
+      {syncChanges.length > 0 && (
+        <section className="whats-new panel" aria-label="Có gì mới trên UTH">
+          <div className="whats-new-head">
+            <span className="whats-new-icon"><Sparkles size={16} /></span>
+            <div>
+              <h2 className="section-title">Có gì mới trên UTH?</h2>
+              <p className="section-sub">Những thay đổi kể từ lần đồng bộ trước · {formatTimeVN(snapshot.syncedAt)}</p>
+            </div>
+            <a className="section-link" href="#/settings">Xem chi tiết <ArrowRight size={14} /></a>
+          </div>
+          <div className="whats-new-list">
+            {syncChanges.slice(0, 4).map((change) => (
+              <a
+                key={change.id}
+                className="whats-new-item"
+                href={change.courseId ? `#/courses/${change.courseId}` : '#/overview'}
+              >
+                <span className={`whats-new-badge is-${change.kind}`}>{CHANGE_LABEL[change.kind] ?? 'Mới'}</span>
+                <span>{change.text}</span>
+                <ArrowRight size={13} />
+              </a>
+            ))}
+          </div>
+          {syncChanges.length > 4 && (
+            <p className="whats-new-more">…và {syncChanges.length - 4} thay đổi khác.</p>
+          )}
+        </section>
+      )}
+
       <section className="kpis" aria-label="Chỉ số nhanh">
-        <article className="kpi-card">
+        <article
+          className="kpi-card"
+          title="Sức khoẻ học kỳ chỉ là chỉ số tham khảo, suy ra từ điểm đã có và việc quá hạn — không phải điểm số chính thức."
+        >
           <div className="kpi-head">
             <span className="kpi-icon kpi-icon-mint"><Sprout size={16} /></span>
-            <span>Sức khỏe học kỳ</span>
+            <span>Sức khỏe học kỳ <small className="kpi-ref-tag">tham khảo</small></span>
           </div>
           <div className="kpi-main">
             <strong>{healthValue ?? '—'}</strong>
             {healthValue != null && <span className="kpi-unit">/100</span>}
           </div>
-          <div className="kpi-sub">{healthLabel}</div>
+          <div className="kpi-sub">{healthSub}</div>
           <div className="kpi-side kpi-side-ring">
             <Ring size={44} value={healthValue ?? 0} stroke={5} track="#e5f4ef" color="var(--mint)" ariaLabel={healthValue == null ? 'Chưa có điểm' : `${health}%`}>
               <CheckCircle2 size={17} color="var(--mint)" />
@@ -177,14 +259,14 @@ export function Dashboard({
         <article className="kpi-card">
           <div className="kpi-head">
             <span className="kpi-icon kpi-icon-blue"><GraduationCap size={16} /></span>
-            <span>GPA dự kiến</span>
+            <span>Điểm TB tạm tính</span>
           </div>
           <div className="kpi-main">
             <strong>{gpa.gpa10 == null ? '—' : gpa.gpa10.toFixed(1)}</strong>
             <span className="kpi-unit">/10</span>
           </div>
           <div className="kpi-sub">
-            Mục tiêu {snapshot.settings.targetGpa.toFixed(1)} · {gpaDeltaText}
+            Mục tiêu {snapshot.settings.targetGpa.toFixed(1)} · {gpaDeltaText} · {gpa.scoredCourses}/{snapshot.courses.length} môn có điểm
           </div>
           <div className="kpi-side kpi-side-spark">
             <Sparkline values={sparkValues} width={100} height={40} />
@@ -195,6 +277,7 @@ export function Dashboard({
           <div className="kpi-head">
             <span className="kpi-icon kpi-icon-lilac"><BookMarked size={16} /></span>
             <span>Tín chỉ tích luỹ</span>
+            <a className="kpi-fix-link" href="#/settings">Sửa</a>
           </div>
           <div className="kpi-main">
             <strong>{gpa.credits}</strong>
@@ -229,8 +312,8 @@ export function Dashboard({
           <section className="panel attention-panel">
             <div className="section-head">
               <div>
-                <h2 className="section-title">Cần xử lý ngay</h2>
-                <p className="section-sub">Ba việc nên xem trước trong học kỳ.</p>
+                <h2 className="section-title">Việc ưu tiên</h2>
+                <p className="section-sub">Việc còn kịp xoay lên trước; quá hạn xếp sau để không che mất hạn sắp tới.</p>
               </div>
               <a className="section-link" href="#/calendar">
                 Xem lịch <ArrowRight size={14} />
@@ -238,7 +321,12 @@ export function Dashboard({
             </div>
             <div className="attention-list">
               {attention.slice(0, 3).map((item) => (
-                <a key={item.id} className={`attention-row attention-${item.priority}`} href={attentionHref(item)}>
+                <a
+                  key={item.id}
+                  className={`attention-row attention-${item.priority}`}
+                  href={item.url ?? attentionHref(item)}
+                  {...(item.url ? { target: '_blank', rel: 'noreferrer' } : {})}
+                >
                   <PriorityBadge priority={item.priority} />
                   <span className="attention-main">
                     <strong>{item.title}</strong>
@@ -309,8 +397,8 @@ export function Dashboard({
           <section className="panel radar-panel">
             <div className="section-head section-head-tight">
               <div>
-                <h2 className="section-title">Radar điểm số</h2>
-                <p className="section-sub">Đầu điểm dưới ngưỡng {threshold.toFixed(1)}</p>
+                <h2 className="section-title">Điểm cần theo dõi</h2>
+                <p className="section-sub">Đầu điểm dưới ngưỡng {threshold.toFixed(1)} — mỗi môn lấy điểm yếu nhất.</p>
               </div>
             </div>
             <div className="radar-list">
@@ -392,10 +480,14 @@ export function Dashboard({
 
       <footer className="page-foot">
         <span className="page-foot-left">
-          <ShieldCheck size={15} /> Chưa nộp gì lên máy chủ. Dữ liệu nằm trên máy bạn.
+          <ShieldCheck size={15} /> Dữ liệu nằm trên máy bạn. {creditsEstimated ? 'Tín chỉ đang tạm tính — sửa trong Cài đặt.' : ''}
         </span>
-        <span>
-          Đồng bộ lần cuối · {formatTimeVN(snapshot.syncedAt)}, {formatDayMonth(snapshot.syncedAt)}/{new Date(snapshot.syncedAt).getFullYear()}
+        <span className={partial ? 'page-foot-partial' : undefined}>
+          {snapshot.source === 'demo'
+            ? 'Dữ liệu minh hoạ · chưa đồng bộ UTH'
+            : syncInfo
+              ? `Điểm cập nhật ${syncInfo.gradesAt ? formatTimeVN(syncInfo.gradesAt) : '—'} · Lịch ${syncInfo.calendarOk ? `cập nhật ${syncInfo.calendarAt ? formatTimeVN(syncInfo.calendarAt) : '—'}` : 'chưa cập nhật'}`
+              : `Đồng bộ lần cuối · ${formatTimeVN(snapshot.syncedAt)}, ${formatDayMonth(snapshot.syncedAt)}/${new Date(snapshot.syncedAt).getFullYear()}`}
         </span>
       </footer>
     </div>

@@ -5,6 +5,7 @@ import {
   assessmentScore10,
   computeGpa,
   getLowAssessments,
+  getWeakestLowAssessments,
   statsMap,
   type LowAssessment,
 } from '../lib/analytics';
@@ -31,7 +32,8 @@ export function Grades({ snapshot }: { snapshot: Snapshot }) {
   const [filter, setFilter] = useState<GradeFilter>('all');
   const stats = useMemo(() => statsMap(snapshot), [snapshot]);
   const gpa = useMemo(() => computeGpa(snapshot, stats), [snapshot, stats]);
-  const lows = useMemo(() => getLowAssessments(snapshot), [snapshot]);
+  const allLows = useMemo(() => getLowAssessments(snapshot), [snapshot]);
+  const lows = useMemo(() => getWeakestLowAssessments(snapshot), [snapshot]);
   const threshold = snapshot.settings.lowGradeThreshold;
 
   const records: GradeRecord[] = useMemo(() => {
@@ -63,7 +65,7 @@ export function Grades({ snapshot }: { snapshot: Snapshot }) {
 
   const filters: Array<{ value: GradeFilter; label: string; count: number }> = [
     { value: 'all', label: 'Tất cả', count: records.length },
-    { value: 'low', label: `Dưới ${threshold.toFixed(1)}`, count: lows.length },
+    { value: 'low', label: `Dưới ${threshold.toFixed(1)}`, count: allLows.length },
     { value: 'graded', label: 'Đã chấm', count: graded.length },
     { value: 'pending', label: 'Chưa có điểm', count: pending.length },
   ];
@@ -103,9 +105,9 @@ export function Grades({ snapshot }: { snapshot: Snapshot }) {
         </article>
         <article className="grade-kpi">
           <span className="grade-kpi-icon tint-rose"><Radar size={18} /></span>
-          <span>Đầu điểm dưới ngưỡng</span>
+          <span>Môn có điểm yếu</span>
           <strong>{lows.length}</strong>
-          <em>Ngưỡng cảnh báo {threshold.toFixed(1)}/10</em>
+          <em>Mỗi môn lấy điểm yếu nhất · {allLows.length} đầu điểm dưới {threshold.toFixed(1)}/10</em>
         </article>
         <article className="grade-kpi">
           <span className="grade-kpi-icon tint-mint"><CheckCircle2 size={18} /></span>
@@ -126,9 +128,11 @@ export function Grades({ snapshot }: { snapshot: Snapshot }) {
           <div className="section-head">
             <div>
               <h2 className="section-title">Cần cải thiện</h2>
-              <p className="section-sub">Những đầu điểm dưới ngưỡng {threshold.toFixed(1)} — còn thời gian để xoay.</p>
+              <p className="section-sub">
+                Mỗi môn chỉ hiện đầu điểm yếu nhất — {allLows.length} đầu điểm dưới {threshold.toFixed(1)} ở {lows.length} môn. Còn thời gian để xoay.
+              </p>
             </div>
-            <span className="count-pill">{lows.length} đầu điểm</span>
+            <span className="count-pill">{lows.length} môn</span>
           </div>
           {lows.length === 0 ? (
             <div className="grade-all-clear">

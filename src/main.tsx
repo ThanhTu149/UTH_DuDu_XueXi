@@ -7,6 +7,7 @@ import '@fontsource/be-vietnam-pro/700.css';
 import '@fontsource/be-vietnam-pro/800.css';
 import '@fontsource/jetbrains-mono/500.css';
 import './styles.css';
+import './v2.css';
 import App from './App';
 import { ErrorBoundary } from './components/ErrorBoundary';
 

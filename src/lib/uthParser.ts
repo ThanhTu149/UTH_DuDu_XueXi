@@ -83,17 +83,25 @@ interface GradeColumns {
 
 function findColumns(header: string[]): GradeColumns | null {
   const find = (re: RegExp) => header.findIndex((cell) => re.test(cell));
-  const weight = find(/trọng số/i);
-  const grade = header.findIndex((cell) => /^điểm(\s|$)/i.test(cell) && !/tối đa|khoảng/i.test(cell));
-  const percent = find(/tỷ lệ|tỉ lệ|phần trăm|%/i);
-  if (weight < 0 && grade < 0 && percent < 0) return null;
+  const first = (header[0] ?? '').trim();
+  const isHeaderRow =
+    /^(mục điểm|grade item)$/i.test(first) ||
+    (/trọng số|weight|tỷ lệ|tỉ lệ|phần trăm|percentage|điểm|grade/i.test(header.join(' ')) &&
+      header.filter((cell) => /trọng số|calculated weight|^grade$|^điểm$|khoảng$|^range$|percentage|contribution|đóng góp/i.test(cell)).length >= 3);
+  if (!isHeaderRow) return null;
+  // UTH có cả báo cáo tiếng Việt và tiếng Anh (tuỳ môn): "Mục điểm / Trọng số…" hoặc "Grade item / Calculated weight…".
+  const weight = find(/trọng số|calculated weight|^weight\b/i);
+  const grade = header.findIndex(
+    (cell) => /^(điểm|grade)$/i.test(cell.trim()) && !/tối đa|khoảng|item/i.test(cell),
+  );
+  const percent = find(/tỷ lệ|tỉ lệ|phần trăm|percentage/i);
   return {
     weight,
     grade,
-    range: find(/khoảng/i),
+    range: find(/khoảng|^range$/i),
     percent,
-    feedback: find(/phản hồi/i),
-    contribution: find(/đóng góp/i),
+    feedback: find(/phản hồi|feedback/i),
+    contribution: find(/đóng góp|contribution/i),
   };
 }
 
@@ -387,12 +395,15 @@ export function parseMoodleCoursesJson(courses: MoodleCourseJson[], baseUrl: str
 export interface MoodleCalendarEvent {
   id?: number | string;
   name?: string;
+  activityname?: string;
   timesort?: number;
   timestart?: number;
   courseid?: number | string;
+  course?: { id?: number | string; fullname?: string };
   modulename?: string;
   eventtype?: string;
   url?: string;
+  action?: { url?: string; name?: string };
   isactionevent?: boolean;
 }
 
@@ -410,7 +421,7 @@ export function tasksFromCalendarEvents(events: MoodleCalendarEvent[]): TaskItem
   const tasks: TaskItem[] = [];
   for (const event of events) {
     const time = Number(event.timesort || event.timestart || 0);
-    const eventName = cleanText(event.name);
+    const eventName = cleanText(event.activityname || event.name);
     if (!time || !eventName) continue;
     if (!isDeadlineCalendarEvent(event)) continue;
     const mod = (event.modulename || '').toLowerCase();
@@ -424,12 +435,12 @@ export function tasksFromCalendarEvents(events: MoodleCalendarEvent[]): TaskItem
             : 'other';
     tasks.push({
       id: `uth-event-${event.id ?? `${time}-${eventName}`}`,
-      courseId: event.courseid != null ? String(event.courseid) : undefined,
+      courseId: (event.courseid ?? event.course?.id) != null ? String(event.courseid ?? event.course?.id) : undefined,
       title: eventName,
       detail: event.eventtype ? `Lịch UTH · ${event.eventtype}` : 'Lịch UTH',
       dueAt: new Date(time * 1000).toISOString(),
       kind,
-      url: event.url,
+      url: event.url ?? event.action?.url,
     });
   }
   return tasks.sort((a, b) => new Date(a.dueAt).getTime() - new Date(b.dueAt).getTime());
@@ -440,8 +451,9 @@ export function enrichAssessmentsWithEvents(courses: Course[], events: MoodleCal
   const byCourse = new Map<string, MoodleCalendarEvent[]>();
   for (const event of events) {
     if (!isDeadlineCalendarEvent(event)) continue;
-    if (event.courseid == null) continue;
-    const key = String(event.courseid);
+    const cid = event.courseid ?? event.course?.id;
+    if (cid == null) continue;
+    const key = String(cid);
     const list = byCourse.get(key) ?? [];
     list.push(event);
     byCourse.set(key, list);
@@ -453,10 +465,12 @@ export function enrichAssessmentsWithEvents(courses: Course[], events: MoodleCal
     return {
       ...course,
       assessments: course.assessments.map((a) => {
-        if (a.dueAt || a.status === 'graded') return a;
+        // Kể cả đầu điểm đã chấm vẫn giữ dueAt/url để lịch sử đúng và để task event
+        // trùng tên bị dedupe thay vì sống sót thành một deadline "quá hạn" ảo.
+        if (a.dueAt) return a;
         const key = norm(a.name);
         const found = events.find((e) => {
-          const eName = norm(e.name || '');
+          const eName = norm(e.activityname || e.name || '');
           return eName === key || eName.includes(key) || key.includes(eName);
         });
         if (!found) return a;
@@ -466,6 +480,7 @@ export function enrichAssessmentsWithEvents(courses: Course[], events: MoodleCal
         return {
           ...a,
           dueAt: iso,
+          url: a.url ?? found.url ?? found.action?.url,
           // Bảng điểm không nói em đã nộp hay chưa — quá hạn chỉ là quá hạn, không tự gán "missing".
           status: a.status === 'not-graded' ? ('upcoming' as const) : a.status,
         };

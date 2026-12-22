@@ -101,7 +101,7 @@ export function CalendarPage({
   const now = new Date();
   const today = startOfDay(now);
 
-  const allItems = getAttentionItems(snapshot, now)
+  const allItems = getAttentionItems(snapshot, now, { ignoreDismissals: true })
     .filter((item) => item.kind === 'deadline' || item.kind === 'missing')
     .slice()
     .sort((a, b) => {

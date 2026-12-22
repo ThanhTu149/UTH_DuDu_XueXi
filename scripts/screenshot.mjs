@@ -35,6 +35,9 @@ const server = await preview({
   logLevel: 'warn',
 });
 const base = server.resolvedUrls?.local?.[0] || 'http://127.0.0.1:4174/';
+// Ảnh tài liệu luôn chụp ở một thời điểm mẫu cố định để "Tối rồi, Tú ơi!" / "Còn 2 giờ" / tuần 6h40
+// không đổi theo giờ chạy CI hay ban đêm.
+const FIXED_NOW = new Date('2026-12-22T21:44:00+07:00').getTime();
 const browser = await chromium.launch({
   executablePath,
   headless: true,
@@ -48,6 +51,20 @@ async function createPage(viewport) {
     timezoneId: 'Asia/Ho_Chi_Minh',
     reducedMotion: 'reduce',
   });
+  await context.addInitScript((fixedNow) => {
+    const NativeDate = Date;
+    const offset = fixedNow - NativeDate.now();
+    class FixedDate extends NativeDate {
+      constructor(...args) {
+        if (args.length === 0) super(NativeDate.now() + offset);
+        else super(...args);
+      }
+      static now() {
+        return NativeDate.now() + offset;
+      }
+    }
+    window.Date = FixedDate;
+  }, FIXED_NOW);
   const page = await context.newPage();
   await page.goto(base, { waitUntil: 'networkidle' });
   await page.evaluate(() => localStorage.clear());
@@ -108,6 +125,9 @@ try {
   await go(desktop, '#/settings');
   await logLayout(desktop, 'settings');
   await desktop.screenshot({ path: path.join(outDir, '07-settings.png') });
+  await go(desktop, '#/tonight');
+  await logLayout(desktop, 'tonight');
+  await desktop.screenshot({ path: path.join(outDir, '11-tonight.png') });
   await desktopCtx.close();
 
   const { context: mobileCtx, page: mobile } = await createPage({ width: 390, height: 844 });
@@ -121,7 +141,7 @@ try {
   await island.evaluate(() => document.fonts.ready);
   await island.waitForTimeout(350);
   await island.screenshot({ path: path.join(outDir, '09-island-collapsed.png') });
-  await island.getByLabel('Mở rộng DuDu x UTH').click();
+  await island.getByLabel('Mở rộng DuDu × UTH').click();
   await island.waitForTimeout(350);
   await island.setViewportSize({ width: 520, height: 520 });
   await island.waitForTimeout(250);

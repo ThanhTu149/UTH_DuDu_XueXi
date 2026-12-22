@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { buildDemoSnapshot } from './data/demo';
 import type { Snapshot } from './types';
-import { loadSnapshot, mergeUthPayload, saveSnapshot, subscribeSnapshot } from './lib/storage';
+import { DEMO_PIN_KEY, loadSnapshot, mergeUthPayload, saveSnapshot, subscribeSnapshot } from './lib/storage';
 import { isDesktopApp, requestUthLogin, requestUthSync } from './lib/desktop';
 import { addStudyMinutes, getAttentionItems, getLowAssessments } from './lib/analytics';
 import { parseHash, type Route } from './lib/routes';
@@ -12,6 +12,7 @@ import { Grades } from './screens/Grades';
 import { CalendarPage } from './screens/CalendarPage';
 import { Planner } from './screens/Planner';
 import { SettingsScreen } from './screens/Settings';
+import { Tonight } from './screens/Tonight';
 import { MobileNav, Sidebar, Topbar, VIEW_TITLE } from './components/Navigation';
 import { CommandPalette } from './components/CommandPalette';
 import { Modal, PriorityBadge } from './components/ui';
@@ -40,6 +41,7 @@ export default function App() {
   const [loggingIn, setLoggingIn] = useState(false);
   const [toast, setToast] = useState<ToastState | null>(null);
   const scrollRef = useRef<HTMLElement | null>(null);
+  const syncingRef = useRef(false);
 
   const notify = useCallback((message: string, isError = false) => {
     setToast({ id: Date.now(), message, isError });
@@ -88,7 +90,7 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    document.title = `${VIEW_TITLE[route.view]} · DuDu x UTH`;
+    document.title = `${VIEW_TITLE[route.view]} · DuDu × UTH`;
     scrollRef.current?.scrollTo({ top: 0 });
   }, [route]);
 
@@ -114,13 +116,15 @@ export default function App() {
   const important = attention.filter((item) => item.priority === 'urgent' || item.priority === 'high');
 
   const handleSync = useCallback(async () => {
-    if (syncing) return;
+    if (syncingRef.current) return;
+    syncingRef.current = true;
     setSyncing(true);
     try {
       const response = await requestUthSync();
       if (response.ok) {
         if (response.payload) {
           updateSnapshot(mergeUthPayload(snapshotRef.current, response.payload));
+          window.localStorage.removeItem(DEMO_PIN_KEY);
         }
         notify(response.message);
         return;
@@ -130,6 +134,7 @@ export default function App() {
         return;
       }
       if (response.status === 'need-login') {
+        notify(response.message, true);
         setConnectMode('login');
         return;
       }
@@ -137,9 +142,10 @@ export default function App() {
     } catch (error) {
       notify(error instanceof Error ? error.message : String(error), true);
     } finally {
+      syncingRef.current = false;
       setSyncing(false);
     }
-  }, [notify, syncing, updateSnapshot]);
+  }, [notify, updateSnapshot]);
 
   const handleLogin = useCallback(async () => {
     if (loggingIn) return;
@@ -187,6 +193,8 @@ export default function App() {
 
   const renderPage = () => {
     switch (route.view) {
+      case 'tonight':
+        return <Tonight snapshot={snapshot} />;
       case 'courses':
         return <Courses snapshot={snapshot} />;
       case 'course':
@@ -271,20 +279,20 @@ export default function App() {
       <Modal
         open={connectMode === 'demo'}
         onClose={() => setConnectMode(null)}
-        title="Mở ứng dụng DuDu x UTH để đồng bộ"
+        title="Mở ứng dụng DuDu × UTH để đồng bộ"
         eyebrow="Bản web bạn đang mở chỉ là bản xem thử"
         width={620}
       >
         <div className="connect-modal">
           <p>
-            Bản web không thể đọc điểm từ UTH. <strong>DuDu x UTH</strong> là một tiện ích nổi trên desktop (Dynamic Island) — mở app để đăng nhập UTH và đồng bộ điểm, trọng số, deadline thật.
+            Bản web không thể đọc điểm từ UTH. <strong>DuDu × UTH</strong> là một widget vuông nổi bên trái màn hình desktop — mở app để đăng nhập UTH và đồng bộ điểm, trọng số, deadline thật.
           </p>
           <ol className="connect-steps">
-            <li>Trong thư mục repo, chạy <code>npm install</code> rồi <code>npm start</code>. Đảo <strong>DuDu x UTH</strong> sẽ xuất hiện ở giữa mép trên màn hình.</li>
-            <li>Mở rộng đảo (hoặc vào <strong>Cài đặt</strong> trong bảng điều khiển) → bấm <strong>Đăng nhập UTH</strong> → đăng nhập trong cửa sổ UTH vừa hiện ra.</li>
-            <li>Quay lại đảo → bấm <strong>Đồng bộ UTH</strong>. Dữ liệu thật sẽ thay cho dữ liệu minh hoạ.</li>
+            <li>Trong thư mục repo, chạy <code>npm install</code> rồi <code>npm start</code>. Widget vuông <strong>DuDu × UTH</strong> sẽ xuất hiện sát mép trái màn hình.</li>
+            <li>Vào <strong>Cài đặt → Kết nối UTH</strong>, nhập tài khoản UTH và chọn <strong>Ghi nhớ đăng nhập</strong> — hoặc bấm <strong>Mở cửa sổ UTH</strong> để đăng nhập trực tiếp.</li>
+            <li>App tự đồng bộ ngay sau khi đăng nhập và tự đồng bộ nền mỗi 10 phút. Dữ liệu thật sẽ thay cho dữ liệu minh hoạ.</li>
           </ol>
-          <p className="connect-safety"><ShieldCheck size={14} /> Không lưu mật khẩu. Dữ liệu điểm chỉ nằm trên máy bạn.</p>
+          <p className="connect-safety"><ShieldCheck size={14} /> Mật khẩu chỉ được lưu (mã hoá bằng Windows DPAPI) nếu bạn chọn Ghi nhớ. Dữ liệu điểm nằm trên máy bạn.</p>
           <div className="connect-actions">
             <button type="button" className="btn btn-ghost" onClick={() => setConnectMode(null)}>Để sau</button>
             <a className="btn btn-primary" href="#/settings" onClick={() => setConnectMode(null)}>
@@ -298,19 +306,22 @@ export default function App() {
         open={connectMode === 'login'}
         onClose={() => setConnectMode(null)}
         title="Đăng nhập UTH để đồng bộ"
-        eyebrow="DuDu x UTH · cửa sổ desktop"
+        eyebrow="DuDu × UTH · cửa sổ desktop"
         width={560}
       >
         <div className="connect-modal">
           <p>
-            Phiên đăng nhập UTH chưa có hoặc đã hết hạn. Bấm <strong>Đăng nhập UTH</strong> để mở cửa sổ UTH — đăng nhập xong cửa sổ sẽ tự đóng và đồng bộ dữ liệu ngay.
+            Phiên đăng nhập UTH chưa có hoặc đã hết hạn. Cách tốt nhất là vào <strong>Cài đặt → Kết nối UTH</strong> nhập tài khoản và chọn <strong>Ghi nhớ đăng nhập</strong> để lần sau DuDu tự vào lại. Hoặc bấm <strong>Mở cửa sổ UTH</strong> để đăng nhập trực tiếp.
           </p>
-          <p className="connect-safety"><ShieldCheck size={14} /> Mật khẩu chỉ nhập trong cửa sổ UTH, ứng dụng không lưu mật khẩu.</p>
+          <p className="connect-safety"><ShieldCheck size={14} /> Nếu chọn Ghi nhớ trong Cài đặt, mật khẩu được mã hoá cục bộ bằng Windows DPAPI và chỉ dùng để đăng nhập UTH.</p>
           <div className="connect-actions">
             <button type="button" className="btn btn-ghost" onClick={() => setConnectMode(null)}>Để sau</button>
+            <a className="btn btn-ghost" href="#/settings" onClick={() => setConnectMode(null)}>
+              Nhập tài khoản trong Cài đặt
+            </a>
             <button type="button" className="btn btn-primary" disabled={loggingIn} onClick={() => void handleLogin()}>
               <RefreshCw size={16} className={loggingIn ? 'spin' : undefined} />
-              {loggingIn ? 'Đang chờ đăng nhập…' : 'Đăng nhập UTH'}
+              {loggingIn ? 'Đang chờ đăng nhập…' : 'Mở cửa sổ UTH'}
             </button>
           </div>
         </div>

@@ -1,7 +1,10 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowRight,
   ArrowUpRight,
+  Check,
+  CheckCircle2,
   Clock3,
   Flame,
   GraduationCap,
@@ -10,58 +13,24 @@ import {
   LogIn,
   Maximize2,
   Minimize2,
+  MoonStar,
   RefreshCw,
   Sparkles,
-  Sprout,
   TrendingDown,
 } from 'lucide-react';
 import type { Snapshot } from '../types';
 import { buildDemoSnapshot } from '../data/demo';
-import { loadSnapshot, mergeUthPayload, saveSnapshot, subscribeSnapshot } from '../lib/storage';
+import { DEMO_PIN_KEY, loadSnapshot, mergeUthPayload, saveSnapshot, subscribeSnapshot } from '../lib/storage';
 import {
   computeGpa,
-  computeHealth,
   getAttentionItems,
-  getLowAssessments,
+  getWeakestLowAssessments,
   getStudyStreak,
   getWeekStudy,
+  type AttentionItem,
 } from '../lib/analytics';
-import { formatDue, formatMinutesWords } from '../lib/date';
+import { formatDue, formatMinutesWords, formatTimeVN } from '../lib/date';
 import { isDesktopApp, requestUthLogin, requestUthSync } from '../lib/desktop';
-
-function IslandRing({ value, size = 78, label }: { value: number | null; size?: number; label: string }) {
-  const gradientId = useId().replaceAll(':', '');
-  const safe = value == null ? 0 : Math.max(0, Math.min(100, value));
-  return (
-    <div className="island-ring" style={{ width: size, height: size }} role="img" aria-label={label}>
-      <svg viewBox="0 0 100 100" aria-hidden="true">
-        <defs>
-          <linearGradient id={gradientId} x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0%" stopColor="#2be7bc" />
-            <stop offset="100%" stopColor="#5a8dff" />
-          </linearGradient>
-        </defs>
-        <circle cx="50" cy="50" r="42" fill="none" stroke="rgba(255,255,255,.13)" strokeWidth="7" />
-        <circle
-          cx="50"
-          cy="50"
-          r="42"
-          fill="none"
-          stroke={`url(#${gradientId})`}
-          strokeWidth="7"
-          strokeLinecap="round"
-          pathLength={100}
-          strokeDasharray={`${safe} 100`}
-          transform="rotate(-90 50 50)"
-        />
-      </svg>
-      <div className="island-ring-copy">
-        <strong>{value == null ? '—' : Math.round(value)}</strong>
-        {value != null && <span>/100</span>}
-      </div>
-    </div>
-  );
-}
 
 function openDashboard(hash = '#/overview'): void {
   if (window.dudu?.island?.openDashboard) {
@@ -71,17 +40,74 @@ function openDashboard(hash = '#/overview'): void {
   }
 }
 
-function hrefForItem(item: ReturnType<typeof getAttentionItems>[number]): string {
+function hrefForItem(item: AttentionItem): string {
   if (item.targetView === 'grades') return '#/grades';
   if (item.courseId) return `#/courses/${item.courseId}`;
   return '#/calendar';
 }
 
-function priorityText(priority: ReturnType<typeof getAttentionItems>[number]['priority']): string {
+function openItem(item: AttentionItem): void {
+  if (item.url) {
+    if (window.dudu?.openExternal) {
+      void window.dudu.openExternal(item.url);
+    } else {
+      window.open(item.url, '_blank', 'noopener,noreferrer');
+    }
+    return;
+  }
+  openDashboard(hrefForItem(item));
+}
+
+function priorityText(priority: AttentionItem['priority']): string {
   if (priority === 'urgent') return 'Gấp';
   if (priority === 'high') return 'Cao';
   if (priority === 'medium') return 'Chú ý';
   return 'Thấp';
+}
+
+function compactMinutes(minutes: number): string {
+  if (!Number.isFinite(minutes) || minutes <= 0) return '0p';
+  const hours = Math.floor(minutes / 60);
+  const rest = Math.round(minutes % 60);
+  if (!hours) return `${rest}p`;
+  return rest ? `${hours}g${String(rest).padStart(2, '0')}` : `${hours}g`;
+}
+
+interface AttentionUndo {
+  itemId: string;
+  handled?: string;
+  snoozed?: string;
+  taskId?: string;
+  taskCompleted?: boolean;
+}
+
+function Metric({
+  icon: Icon,
+  label,
+  value,
+  unit,
+  sub,
+  tone,
+  title,
+}: {
+  icon: typeof GraduationCap;
+  label: string;
+  value: string;
+  unit?: string;
+  sub?: string;
+  tone: 'mint' | 'blue' | 'amber' | 'violet';
+  title?: string;
+}) {
+  return (
+    <div className={`island-metric tone-${tone}`} title={title}>
+      <span className="island-metric-icon"><Icon size={13} /></span>
+      <div className="island-metric-copy">
+        <small>{label}</small>
+        <strong>{value}{unit && <em>{unit}</em>}</strong>
+        {sub && <span>{sub}</span>}
+      </div>
+    </div>
+  );
 }
 
 export default function IslandApp() {
@@ -91,21 +117,21 @@ export default function IslandApp() {
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
   const [needsLogin, setNeedsLogin] = useState(false);
-  const [notice, setNotice] = useState<{ text: string; error?: boolean } | null>(null);
+  const needsLoginRef = useRef(false);
+  const [notice, setNotice] = useState<{ text: string; error?: boolean; undo?: AttentionUndo } | null>(null);
   const [now, setNow] = useState(() => new Date());
+  const [loaded, setLoaded] = useState(false);
 
   const replaceSnapshot = useCallback((next: Snapshot) => {
+    const previousSyncedAt = snapshotRef.current.syncedAt;
     snapshotRef.current = next;
     setSnapshot(next);
+    // Dashboard/login có thể vừa đồng bộ xong trong lúc island đang chờ đăng nhập lại.
+    if (next.source === 'uth' && next.syncedAt !== previousSyncedAt) {
+      needsLoginRef.current = false;
+      setNeedsLogin(false);
+    }
   }, []);
-
-  useEffect(() => {
-    let alive = true;
-    void loadSnapshot().then((stored) => {
-      if (alive && stored) replaceSnapshot(stored);
-    });
-    return subscribeSnapshot((next) => replaceSnapshot(next));
-  }, [replaceSnapshot]);
 
   useEffect(() => {
     const timer = window.setInterval(() => setNow(new Date()), 30_000);
@@ -124,7 +150,7 @@ export default function IslandApp() {
 
   useEffect(() => {
     if (!notice) return;
-    const timer = window.setTimeout(() => setNotice(null), 4400);
+    const timer = window.setTimeout(() => setNotice(null), notice.undo ? 7000 : 4400);
     return () => window.clearTimeout(timer);
   }, [notice]);
 
@@ -132,6 +158,11 @@ export default function IslandApp() {
     setExpanded(next);
     void window.dudu?.island.setExpanded(next);
     if (!next) setNotice(null);
+  }, []);
+
+  const flagNeedsLogin = useCallback((value: boolean) => {
+    needsLoginRef.current = value;
+    setNeedsLogin(value);
   }, []);
 
   const syncNow = useCallback(async () => {
@@ -145,11 +176,12 @@ export default function IslandApp() {
         const merged = mergeUthPayload(snapshotRef.current, response.payload);
         replaceSnapshot(merged);
         await saveSnapshot(merged);
-        setNeedsLogin(false);
+        window.localStorage.removeItem(DEMO_PIN_KEY);
+        flagNeedsLogin(false);
         setNotice({ text: response.message });
       } else if (response.status === 'need-login') {
-        setNeedsLogin(true);
-        setNotice({ text: 'Phiên UTH đã hết hạn — bấm Đăng nhập UTH nhé.' });
+        flagNeedsLogin(true);
+        setNotice({ text: response.message || 'Phiên UTH đã hết hạn — bấm Đăng nhập UTH nhé.' });
       } else {
         setNotice({ text: response.message, error: true });
       }
@@ -159,12 +191,12 @@ export default function IslandApp() {
       busyRef.current = false;
       setBusy(false);
     }
-  }, [replaceSnapshot]);
+  }, [flagNeedsLogin, replaceSnapshot]);
 
   const loginAndSync = useCallback(async () => {
     if (busyRef.current) return;
     if (!isDesktopApp()) {
-      setNotice({ text: 'Đăng nhập UTH chỉ có trong ứng dụng desktop DuDu x UTH.' });
+      setNotice({ text: 'Đăng nhập UTH chỉ có trong ứng dụng desktop DuDu × UTH.' });
       return;
     }
     busyRef.current = true;
@@ -173,7 +205,7 @@ export default function IslandApp() {
     try {
       const login = await requestUthLogin();
       if (login.ok) {
-        setNeedsLogin(false);
+        flagNeedsLogin(false);
         busyRef.current = false;
         setBusy(false);
         await syncNow();
@@ -189,7 +221,72 @@ export default function IslandApp() {
       setBusy(false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [syncNow]);
+  }, [flagNeedsLogin, syncNow]);
+
+  const autoSync = useCallback(async () => {
+    if (busyRef.current || needsLoginRef.current) return;
+    // Người dùng vừa chủ động "Khôi phục dữ liệu mẫu": không tự ghi đè lại bằng UTH.
+    if (snapshotRef.current.source === 'demo' && window.localStorage.getItem(DEMO_PIN_KEY) === '1') return;
+    // Single-flight với nút đồng bộ tay: tránh hai lần merge cùng payload làm mất "Có gì mới".
+    busyRef.current = true;
+    setBusy(true);
+    try {
+      const response = await requestUthSync();
+      if (response.ok && response.payload) {
+        const wasDemo = snapshotRef.current.source === 'demo';
+        const merged = mergeUthPayload(snapshotRef.current, response.payload);
+        replaceSnapshot(merged);
+        await saveSnapshot(merged);
+        flagNeedsLogin(false);
+        if (wasDemo) setNotice({ text: response.message });
+      } else if (
+        response.status === 'need-login' &&
+        (snapshotRef.current.source === 'uth' || response.autoLoginFailed) &&
+        !needsLoginRef.current
+      ) {
+        // Không để widget mãi hiện "Đã đồng bộ" khi phiên đã hết hạn và không có tài khoản lưu.
+        // Tự đồng bộ nền chỉ nhắc một lần; người dùng bấm Đăng nhập UTH để xử lý.
+        flagNeedsLogin(true);
+        setNotice({
+          text: response.message || 'Phiên UTH đã hết hạn — bấm Đăng nhập UTH để đồng bộ tiếp nhé.',
+          error: true,
+        });
+      }
+    } catch {
+      // Tự đồng bộ nền — lỗi mạng không làm phiền người dùng; lần bấm tay sẽ báo rõ.
+    } finally {
+      busyRef.current = false;
+      setBusy(false);
+    }
+  }, [flagNeedsLogin, replaceSnapshot]);
+
+  // Đọc snapshot đã lưu trước khi bật tự đồng bộ nền (tránh ghi đè dữ liệu mới hơn).
+  useEffect(() => {
+    let alive = true;
+    void loadSnapshot().then((stored) => {
+      if (!alive) return;
+      if (stored) replaceSnapshot(stored);
+      setLoaded(true);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [replaceSnapshot]);
+
+  useEffect(() => {
+    return subscribeSnapshot((next) => replaceSnapshot(next));
+  }, [replaceSnapshot]);
+
+  // Tự đăng nhập lại (nếu đã lưu tài khoản mã hoá) và tự đồng bộ nền mỗi 10 phút.
+  useEffect(() => {
+    if (!loaded || !isDesktopApp()) return;
+    const initialTimer = window.setTimeout(() => void autoSync(), 1200);
+    const interval = window.setInterval(() => void autoSync(), 10 * 60_000);
+    return () => {
+      window.clearTimeout(initialTimer);
+      window.clearInterval(interval);
+    };
+  }, [autoSync, loaded]);
 
   const handlePrimaryAction = useCallback(() => {
     if (busyRef.current) return;
@@ -234,11 +331,12 @@ export default function IslandApp() {
         notified = {};
       }
       let changed = false;
-      for (const item of urgent.slice(0, 3)) {
-        const last = notified[item.id] ?? 0;
-        if (Date.now() - last < 12 * 3_600_000) continue;
+      // Lọc việc đã nhắc TRƯỚC rồi mới cắt 3 việc — nếu không, 3 việc cũ đã nhắc
+      // sẽ chặn mãi một bài còn 2 giờ ở vị trí thứ 4.
+      const fresh = urgent.filter((item) => Date.now() - (notified[item.id] ?? 0) >= 12 * 3_600_000);
+      for (const item of fresh.slice(0, 3)) {
         void window.dudu?.notify({
-          title: 'DuDu x UTH · sắp tới hạn',
+          title: 'DuDu × UTH · sắp tới hạn',
           body: `${item.courseName ? `${item.courseName} · ` : ''}${item.title}\n${item.dueAt ? formatDue(item.dueAt) : ''}`,
         });
         notified[item.id] = Date.now();
@@ -252,35 +350,200 @@ export default function IslandApp() {
   }, [snapshot]);
 
   const attention = useMemo(() => getAttentionItems(snapshot, now), [snapshot, now]);
-  const lows = useMemo(() => getLowAssessments(snapshot).slice(0, 2), [snapshot]);
-  const gpa = useMemo(() => computeGpa(snapshot), [snapshot]);
-  const health = useMemo(() => computeHealth(snapshot, now), [snapshot, now]);
-  const streak = getStudyStreak(snapshot, now);
-  const week = useMemo(() => getWeekStudy(snapshot, now), [snapshot, now]);
-  const weekMax = Math.max(1, ...week.days.map((day) => day.minutes));
-  const important = attention.filter((item) => item.priority === 'urgent' || item.priority === 'high');
-  const top = attention.slice(0, 3);
-  const nextDeadline = attention.find(
-    (item) => (item.kind === 'deadline' || item.kind === 'missing') && item.dueAt,
+  const nextAction = attention[0] ?? null;
+  const upcoming = useMemo(
+    () => attention.filter((item) => item.dueAt && Date.parse(item.dueAt) >= now.getTime()),
+    [attention, now],
   );
-  const gpaDelta = gpa.gpa10 == null ? null : gpa.gpa10 - snapshot.settings.targetGpa;
-  const gpaDeltaShort =
-    gpaDelta == null
-      ? '—'
-      : Math.abs(gpaDelta) < 0.05
-        ? '0.0'
-        : `${gpaDelta > 0 ? '+' : '−'}${Math.abs(gpaDelta).toFixed(1)}`;
-  const gpaDeltaNegative = gpaDelta != null && gpaDelta < -0.05;
-  const healthText =
-    gpa.gpa10 == null ? 'Chưa có điểm' : health >= 85 ? 'Đang giữ nhịp tốt' : health >= 75 ? 'Khá vững' : 'Cần chỉnh nhịp';
-  const healthRingValue = gpa.gpa10 == null ? null : health;
-  const healthRingLabel =
-    healthRingValue == null ? 'Chưa có điểm để tính sức khoẻ học kỳ' : `Sức khỏe học kỳ ${health} trên 100`;
-  const threshold = snapshot.settings.lowGradeThreshold;
+  const overdueCount = attention.filter((item) => item.dueAt && Date.parse(item.dueAt) < now.getTime()).length;
+  const restAttention = attention.slice(1, 4);
+  const allLows = useMemo(() => getWeakestLowAssessments(snapshot), [snapshot]);
+  const lows = allLows.filter((row) => `low-${row.assessment.id}` !== nextAction?.id).slice(0, 2);
+  const gpa = useMemo(() => computeGpa(snapshot), [snapshot]);
+  const week = useMemo(() => getWeekStudy(snapshot, now), [snapshot, now]);
+  const streak = getStudyStreak(snapshot, now);
   const creditsEstimated = snapshot.courses.some((course) => course.creditsEstimated);
   const primaryLabel = needsLogin || snapshot.source === 'demo' ? 'Đăng nhập UTH' : 'Đồng bộ UTH';
   const PrimaryIcon = needsLogin || snapshot.source === 'demo' ? LogIn : RefreshCw;
-  const sourceLabel = snapshot.source === 'uth' ? 'Đã đồng bộ' : 'Dữ liệu minh hoạ';
+  const partial = snapshot.source === 'uth' && snapshot.sync?.partial === true;
+  const sourceLabel = snapshot.source === 'demo' ? 'Dữ liệu minh hoạ' : partial ? 'Đồng bộ một phần' : 'Đã đồng bộ';
+  const sync = snapshot.source === 'uth' ? snapshot.sync : undefined;
+  const changes = sync?.changes ?? [];
+  const gradesTime = sync?.gradesAt ? formatTimeVN(sync.gradesAt) : null;
+  const calendarTime = sync?.calendarAt ? formatTimeVN(sync.calendarAt) : null;
+  const weekGoal = snapshot.settings.weeklyStudyGoalMinutes;
+
+  const markAttention = useCallback(
+    (item: AttentionItem, action: 'done' | 'snooze') => {
+      const current = snapshotRef.current;
+      const handled = { ...(current.attention?.handled ?? {}) };
+      const snoozed = { ...(current.attention?.snoozed ?? {}) };
+      const previousHandled = handled[item.id];
+      const previousSnoozed = snoozed[item.id];
+      const previousTask = item.taskId ? current.tasks.find((task) => task.id === item.taskId) : undefined;
+      if (action === 'done') {
+        handled[item.id] = new Date().toISOString();
+        delete snoozed[item.id];
+      } else {
+        snoozed[item.id] = new Date(Date.now() + 60 * 60_000).toISOString();
+        delete handled[item.id];
+      }
+      const tasks =
+        action === 'done' && item.taskId
+          ? current.tasks.map((task) => (task.id === item.taskId ? { ...task, completed: true } : task))
+          : current.tasks;
+      const next = { ...current, attention: { handled, snoozed }, tasks };
+      replaceSnapshot(next);
+      void saveSnapshot(next);
+      const undo: AttentionUndo = {
+        itemId: item.id,
+        ...(previousHandled !== undefined ? { handled: previousHandled } : {}),
+        ...(previousSnoozed !== undefined ? { snoozed: previousSnoozed } : {}),
+        ...(previousTask ? { taskId: previousTask.id, taskCompleted: previousTask.completed } : {}),
+      };
+      setNotice(
+        action === 'done'
+          ? { text: 'Đã đánh dấu xử lý — việc này sẽ không nhắc nữa.', undo }
+          : { text: 'Đã hoãn nhắc 1 giờ. Việc vẫn còn trong Lịch.', undo },
+      );
+    },
+    [replaceSnapshot],
+  );
+
+  const undoAttention = useCallback(() => {
+    const undo = notice?.undo;
+    if (!undo) return;
+    // Chỉ áp ngược đúng thay đổi vừa làm trên snapshot HIỆN TẠI — không ghi đè
+    // điểm mới / tín chỉ / đồng bộ nền xảy ra trong lúc toast còn mở.
+    const current = snapshotRef.current;
+    const handled = { ...(current.attention?.handled ?? {}) };
+    const snoozed = { ...(current.attention?.snoozed ?? {}) };
+    if (undo.handled !== undefined) handled[undo.itemId] = undo.handled;
+    else delete handled[undo.itemId];
+    if (undo.snoozed !== undefined) snoozed[undo.itemId] = undo.snoozed;
+    else delete snoozed[undo.itemId];
+    const tasks =
+      undo.taskId && undo.taskCompleted !== undefined
+        ? current.tasks.map((task) =>
+            task.id === undo.taskId ? { ...task, completed: undo.taskCompleted as boolean } : task,
+          )
+        : current.tasks;
+    const next: Snapshot = { ...current, tasks };
+    if (Object.keys(handled).length || Object.keys(snoozed).length) next.attention = { handled, snoozed };
+    else delete next.attention;
+    replaceSnapshot(next);
+    void saveSnapshot(next);
+    setNotice({ text: 'Đã hoàn tác.' });
+  }, [notice, replaceSnapshot]);
+
+  const nextIsOverdue = !!nextAction?.dueAt && Date.parse(nextAction.dueAt) < now.getTime();
+  const nextKicker = !nextAction
+    ? 'Đang rảnh'
+    : nextAction.kind === 'low-score'
+      ? 'Ôn lại điểm yếu'
+      : nextIsOverdue
+        ? `Quá hạn · ${nextAction.meta}`
+        : `Sắp đến hạn · ${nextAction.meta}`;
+  const nextTone = !nextAction
+    ? 'clear'
+    : nextAction.kind === 'low-score'
+      ? 'mint'
+      : nextIsOverdue
+        ? 'peach'
+        : nextAction.priority === 'urgent'
+          ? 'peach'
+          : 'amber';
+  const nextButtonLabel = nextAction?.kind === 'low-score'
+    ? nextAction.url
+      ? 'Mở bài'
+      : 'Xem điểm'
+    : nextAction?.url
+      ? 'Mở bài'
+      : 'Xem chi tiết';
+
+  const nextCard = nextAction ? (
+    <article className={`island-next-next tone-${nextTone}`}>
+      <div className="island-next-head">
+        <span className="island-next-kicker"><Clock3 size={13} /> {nextKicker}</span>
+        <span className={`island-pill island-pill-${nextAction.priority}`}>{priorityText(nextAction.priority)}</span>
+      </div>
+      <h3 className="island-next-title">{nextAction.title}</h3>
+      <p className="island-next-sub">
+        {nextAction.courseName || 'Hoạt động ngoài môn học'}
+        {nextAction.kind !== 'low-score' ? ` · ${nextAction.detail}` : ''}
+      </p>
+      <div className="island-next-actions">
+        <button type="button" className="island-action-primary" onClick={() => openItem(nextAction)}>
+          {nextButtonLabel} <ArrowUpRight size={14} />
+        </button>
+        <button
+          type="button"
+          className="island-action-ghost"
+          title="Ẩn việc này khỏi nhắc và widget trong 1 giờ"
+          onClick={() => markAttention(nextAction, 'snooze')}
+        >
+          <Clock3 size={13} /> Hoãn 1h
+        </button>
+        <button
+          type="button"
+          className="island-action-ghost"
+          title="Đánh dấu đã xử lý — sẽ không nhắc lại"
+          onClick={() => markAttention(nextAction, 'done')}
+        >
+          <Check size={14} /> Xong
+        </button>
+      </div>
+    </article>
+  ) : (
+    <article className="island-next-next tone-clear">
+      <div className="island-next-head">
+        <span className="island-next-kicker"><CheckCircle2 size={13} /> Đang rảnh</span>
+      </div>
+      <h3 className="island-next-title">Không còn việc gấp!</h3>
+      <p className="island-next-sub">Bạn đã xử lý hết những gì cần chú ý. Thở nhẹ rồi chọn việc tiếp theo nhé.</p>
+      <div className="island-next-actions">
+        <button type="button" className="island-action-primary" onClick={() => openDashboard('#/tonight')}>
+          <MoonStar size={14} /> Tối nay học gì?
+        </button>
+      </div>
+    </article>
+  );
+
+  const scoreMetric = (
+    <Metric
+      icon={GraduationCap}
+      label="Điểm TB tạm tính"
+      value={gpa.gpa10 == null ? '—' : gpa.gpa10.toFixed(1)}
+      unit={gpa.gpa10 == null ? undefined : '/10'}
+      sub={`${gpa.scoredCourses}/${snapshot.courses.length} môn có điểm`}
+      tone="mint"
+      title="Điểm trung bình tạm tính theo tín chỉ, chỉ từ các môn đã có điểm"
+    />
+  );
+  const weekMetric = (
+    <Metric
+      icon={Clock3}
+      label="Nhịp tuần"
+      value={compactMinutes(week.total)}
+      sub={`/ ${compactMinutes(weekGoal)} mục tiêu`}
+      tone="blue"
+      title={`Đã học ${formatMinutesWords(week.total)} tuần này`}
+    />
+  );
+  const streakMetric = (
+    <Metric icon={Flame} label="Chuỗi học" value={`${streak}`} unit=" ngày" sub={streak > 0 ? 'giữ nhịp nhé' : 'bắt đầu hôm nay'} tone="amber" />
+  );
+  const creditMetric = (
+    <Metric
+      icon={GraduationCap}
+      label="Tín chỉ"
+      value={`${gpa.credits}`}
+      unit={`/${snapshot.profile.creditsGoal}`}
+      sub={creditsEstimated ? 'ước tính — sửa trong Cài đặt' : 'đã xác nhận'}
+      tone="violet"
+      title={creditsEstimated ? 'Mỗi môn tạm tính 1 tín chỉ — sửa trong Cài đặt' : 'Số tín chỉ bạn đã xác nhận'}
+    />
+  );
 
   return (
     <div className={`island-root ${expanded ? 'is-expanded' : 'is-compact'}`}>
@@ -289,24 +552,19 @@ export default function IslandApp() {
           <div className="island-compact">
             <header className="island-top" title="Giữ và kéo để di chuyển">
               <div className="island-top-brand">
-                <span className="island-mark" aria-hidden="true"><Sprout size={18} strokeWidth={2.4} /></span>
+                <img className="island-avatar" src="./brand/dudu-avatar.png" alt="" width={36} height={36} />
                 <div>
-                  <strong>DuDu <em>x</em> UTH</strong>
-                  <span>{snapshot.profile.termLabel}</span>
+                  <strong>DuDu <em>×</em> UTH</strong>
+                  <span className={partial ? 'is-partial-text' : undefined}>{sourceLabel}</span>
                 </div>
               </div>
               <div className="island-top-actions">
-                <span
-                  className={`island-source${snapshot.source === 'uth' ? ' island-source-live' : ''}`}
-                  title={sourceLabel}
-                >
-                  <i /> {sourceLabel}
-                </span>
+                <img className="island-uth-logo" src="./brand/uth-logo.png" alt="UTH" />
                 <GripVertical size={14} className="island-grip" aria-hidden="true" />
                 <button
                   type="button"
                   className="island-toggle"
-                  aria-label="Mở rộng DuDu x UTH"
+                  aria-label="Mở rộng DuDu × UTH"
                   title="Mở rộng"
                   onClick={() => changeExpanded(true)}
                 >
@@ -315,65 +573,46 @@ export default function IslandApp() {
               </div>
             </header>
 
-            <div className="island-compact-kpis">
-              <section className="compact-card compact-health">
-                <span className="compact-label">Sức khoẻ HK</span>
-                <div className="compact-health-main">
-                  <IslandRing value={healthRingValue} size={64} label={healthRingLabel} />
-                  <div className="island-hero-copy">
-                    <strong>{healthText}</strong>
-                    <small title={creditsEstimated ? 'Số tín chỉ đang ước tính — LMS không trả về tín chỉ thật' : undefined}>
-                      {gpa.credits}/{snapshot.profile.creditsGoal} tín chỉ{creditsEstimated ? '*' : ''}
-                    </small>
-                  </div>
-                </div>
-              </section>
-              <section className="compact-card compact-gpa">
-                <div className="compact-gpa-head">
-                  <span className="compact-label">GPA dự kiến</span>
-                  <em className={gpaDeltaNegative ? 'island-delta-negative' : undefined}>{gpaDeltaShort}</em>
-                </div>
-                <div className="island-gpa-number">
-                  <strong>{gpa.gpa10 == null ? '—' : gpa.gpa10.toFixed(1)}</strong>
-                  <small>/10</small>
-                </div>
-                <p>Mục tiêu {snapshot.settings.targetGpa.toFixed(1)}</p>
-              </section>
+            {nextCard}
+
+            <div className="island-metrics island-metrics-compact" aria-label="Chỉ số nhanh">
+              {scoreMetric}
+              {weekMetric}
+              {streakMetric}
             </div>
 
-            {nextDeadline ? (
-              <button
-                type="button"
-                className={`island-next island-next-${nextDeadline.priority}`}
-                onClick={() => openDashboard(hrefForItem(nextDeadline))}
-              >
-                <span className="island-next-icon" aria-hidden="true"><Clock3 size={17} /></span>
-                <span className="island-next-copy">
-                  <span className="island-next-kicker">{priorityText(nextDeadline.priority)} · {nextDeadline.meta}</span>
-                  <strong>{nextDeadline.title}</strong>
-                  <small>{nextDeadline.courseName || 'Hoạt động ngoài môn học'}</small>
-                </span>
-                <ArrowUpRight size={15} className="island-next-arrow" />
+            <div className="island-quicklinks">
+              <button type="button" className="island-tonight-link" onClick={() => openDashboard('#/tonight')}>
+                <MoonStar size={13} /> Tối nay học gì? <ArrowRight size={12} />
               </button>
-            ) : (
-              <div className="island-next island-next-clear">
-                <Sparkles size={16} />
-                <span>Không có deadline gần. Thở phào nhẹ nhõm nhé!</span>
-              </div>
-            )}
-
-            <div className="island-compact-stats">
-              <div className="compact-stat">
-                <span className="compact-stat-icon is-coral"><AlertTriangle size={13} /></span>
-                <div><small>Cần chú ý</small><strong>{important.length} việc</strong></div>
-              </div>
-              <div className="compact-stat">
-                <span className="compact-stat-icon is-amber"><Flame size={13} /></span>
-                <div><small>Chuỗi học</small><strong>{streak} ngày</strong></div>
-              </div>
+              {partial ? (
+                <button type="button" className="island-sync-mini" onClick={() => openDashboard('#/settings')}>
+                  <AlertTriangle size={12} /> Điểm {gradesTime ?? '—'} · Lịch {sync?.calendarOk ? calendarTime ?? '—' : 'chưa cập nhật'}
+                </button>
+              ) : changes.length > 0 ? (
+                <button
+                  type="button"
+                  className="island-change-link"
+                  title={changes[0]?.text}
+                  onClick={() => openDashboard('#/overview')}
+                >
+                  <Sparkles size={11} /> {changes.length} thay đổi mới
+                </button>
+              ) : (
+                <span className="island-quicklinks-note">
+                  {overdueCount > 0 ? `${overdueCount} quá hạn cần xử lý` : `${upcoming.length} việc sắp tới`}
+                </span>
+              )}
             </div>
 
             <footer className="island-actions">
+              <button
+                type="button"
+                className="island-btn island-btn-primary"
+                onClick={() => openDashboard('#/overview')}
+              >
+                <LayoutDashboard size={14} /> Bảng điều khiển
+              </button>
               <button
                 type="button"
                 className="island-btn island-btn-ghost"
@@ -383,34 +622,25 @@ export default function IslandApp() {
                 <PrimaryIcon size={14} className={busy ? 'spin' : undefined} />
                 {busy ? 'Đang xử lý…' : primaryLabel}
               </button>
-              <button
-                type="button"
-                className="island-btn island-btn-primary"
-                onClick={() => openDashboard('#/overview')}
-              >
-                <LayoutDashboard size={14} /> Bảng điều khiển
-              </button>
             </footer>
           </div>
         ) : (
           <div className="island-detail">
             <header className="island-head" title="Giữ và kéo để di chuyển">
               <div className="island-head-brand">
-                <span className="island-mark island-mark-large" aria-hidden="true"><Sprout size={19} strokeWidth={2.4} /></span>
+                <img className="island-avatar" src="./brand/dudu-avatar.png" alt="" width={40} height={40} />
                 <div>
-                  <strong>DuDu <em>x</em> UTH</strong>
-                  <span>{snapshot.profile.termLabel}</span>
+                  <strong>DuDu <em>×</em> UTH</strong>
+                  <span className={partial ? 'is-partial-text' : undefined}>{sourceLabel}</span>
                 </div>
               </div>
               <div className="island-head-actions">
-                <span className={`island-source${snapshot.source === 'uth' ? ' island-source-live' : ''}`}>
-                  <i /> {sourceLabel}
-                </span>
+                <img className="island-uth-logo" src="./brand/uth-logo.png" alt="UTH" />
                 <GripVertical size={14} className="island-grip" aria-hidden="true" />
                 <button
                   type="button"
                   className="island-toggle"
-                  aria-label="Thu gọn DuDu x UTH"
+                  aria-label="Thu gọn DuDu × UTH"
                   title="Thu gọn"
                   onClick={() => changeExpanded(false)}
                 >
@@ -419,86 +649,68 @@ export default function IslandApp() {
               </div>
             </header>
 
-            <section className="island-hero">
-              <div className="island-hero-left">
-                <span className="island-eyebrow">Sức khoẻ học kỳ</span>
-                <div className="island-hero-main">
-                  <IslandRing value={healthRingValue} size={70} label={healthRingLabel} />
-                  <div className="island-hero-copy">
-                    <strong>{healthText}</strong>
-                    <small title={creditsEstimated ? 'Số tín chỉ đang ước tính — LMS không trả về tín chỉ thật' : undefined}>
-                      {gpa.credits}/{snapshot.profile.creditsGoal} tín chỉ tích luỹ{creditsEstimated ? ' · ước tính' : ''}
-                    </small>
-                  </div>
-                </div>
+            {sync && (
+              <div className={`island-syncline${sync.partial ? ' is-partial' : ''}`}>
+                <span>Điểm cập nhật {gradesTime ?? '—'}</span>
+                <i aria-hidden="true" />
+                <span>Lịch {sync.calendarOk ? `cập nhật ${calendarTime ?? '—'}` : 'chưa cập nhật'}</span>
+                {sync.partial && <strong>Giữ dữ liệu cũ cho phần lỗi</strong>}
+                {sync.partial ? (
+                  <button type="button" onClick={() => openDashboard('#/settings')}>Xem chi tiết</button>
+                ) : changes.length > 0 ? (
+                  <button type="button" title={changes[0]?.text} onClick={() => openDashboard('#/overview')}>
+                    <Sparkles size={11} /> {changes.length} thay đổi mới
+                  </button>
+                ) : null}
               </div>
-              <div className="island-gpa">
-                <div className="island-gpa-label">
-                  <span>GPA dự kiến</span>
-                  <em className={gpaDeltaNegative ? 'island-delta-negative' : undefined}>{gpaDeltaShort}</em>
-                </div>
-                <div className="island-gpa-number">
-                  <strong>{gpa.gpa10 == null ? '—' : gpa.gpa10.toFixed(1)}</strong>
-                  <small>/10</small>
-                </div>
-                <p>Mục tiêu {snapshot.settings.targetGpa.toFixed(1)}</p>
-              </div>
-            </section>
+            )}
 
-            <section className="island-kpis" aria-label="Chỉ số nhanh">
-              <div className="island-kpi is-blue">
-                <span className="island-kpi-icon"><GraduationCap size={13} /></span>
-                <div><small>Tín chỉ</small><strong>{gpa.credits}<em>/{snapshot.profile.creditsGoal}</em></strong></div>
-              </div>
-              <div className="island-kpi is-coral">
-                <span className="island-kpi-icon"><AlertTriangle size={13} /></span>
-                <div><small>Cần chú ý</small><strong>{important.length}<em> việc</em></strong></div>
-              </div>
-              <div className="island-kpi is-amber">
-                <span className="island-kpi-icon"><Flame size={13} /></span>
-                <div><small>Chuỗi học</small><strong>{streak}<em> ngày</em></strong></div>
-              </div>
-              <div className="island-kpi is-violet">
-                <span className="island-kpi-icon"><TrendingDown size={13} /></span>
-                <div><small>Dưới ngưỡng</small><strong>{lows.length}<em> mục</em></strong></div>
-              </div>
-            </section>
+            {nextCard}
+
+            <div className="island-metrics" aria-label="Chỉ số nhanh">
+              {scoreMetric}
+              {creditMetric}
+              {weekMetric}
+              {streakMetric}
+            </div>
 
             <div className="island-detail-grid">
-              <section className="island-block island-block-attention">
+              <section className="island-block">
                 <div className="island-block-head">
-                  <h3>Cần xử lý ngay</h3>
-                  <span className="island-count-chip">{top.length} việc</span>
+                  <h3>Việc ưu tiên</h3>
+                  <span className="island-count-chip">
+                    {attention.length} việc{overdueCount > 0 ? ` · ${overdueCount} quá hạn` : ''}
+                  </span>
                 </div>
                 <div className="island-attention">
-                  {top.map((item) => (
+                  {restAttention.map((item) => (
                     <button
                       type="button"
                       key={item.id}
                       className={`island-attention-row island-attention-${item.priority}`}
-                      onClick={() => openDashboard(hrefForItem(item))}
+                      onClick={() => openItem(item)}
                     >
                       <span className={`island-pill island-pill-${item.priority}`}>{priorityText(item.priority)}</span>
                       <span className="island-attention-copy">
                         <strong>{item.title}</strong>
                         <small>{item.courseName || 'Hoạt động ngoài môn'} · {item.meta}</small>
                       </span>
-                      <ArrowUpRight size={13} />
+                      {item.url ? <ArrowUpRight size={13} /> : <ArrowRight size={13} />}
                     </button>
                   ))}
-                  {top.length === 0 && (
-                    <div className="island-all-clear"><Sparkles size={14} /> Mọi thứ đang trong tầm kiểm soát.</div>
+                  {restAttention.length === 0 && (
+                    <div className="island-all-clear"><Sparkles size={14} /> Hết việc gấp rồi — giỏi quá!</div>
                   )}
                 </div>
               </section>
 
               <div className="island-detail-side">
-                {lows.length > 0 && (
-                  <section className="island-block island-block-radar">
-                    <div className="island-block-head">
-                      <h3>Radar điểm số</h3>
-                      <span className="island-count-chip">Ngưỡng {threshold.toFixed(1)}</span>
-                    </div>
+                <section className="island-block island-block-radar">
+                  <div className="island-block-head">
+                    <h3>Điểm cần theo dõi</h3>
+                    <span className="island-count-chip">Ngưỡng {snapshot.settings.lowGradeThreshold.toFixed(1)}</span>
+                  </div>
+                  {lows.length > 0 ? (
                     <div className="island-radar">
                       {lows.map((row) => (
                         <button
@@ -509,51 +721,38 @@ export default function IslandApp() {
                         >
                           <span className="island-radar-top">
                             <span>{row.courseName} · {row.assessment.name}</span>
-                            <strong style={{ color: row.score10 < threshold - 1 ? '#ff98a0' : '#ffd18a' }}>
-                              {row.score10.toFixed(1)}
-                            </strong>
+                            <strong>{row.score10.toFixed(1)}</strong>
                           </span>
                           <span className="island-radar-bar">
-                            <i style={{ width: `${row.score10 * 10}%`, background: row.score10 < 7.5 ? '#ff7f87' : '#ffb648' }} />
+                            <i style={{ width: `${row.score10 * 10}%`, background: row.score10 < snapshot.settings.lowGradeThreshold - 1 ? '#c75b43' : '#d9a13b' }} />
                           </span>
                         </button>
                       ))}
                     </div>
-                  </section>
-                )}
-
-                <section className="island-week-card">
-                  <div className="island-week-head">
-                    <span>Nhịp tuần này</span>
-                    <strong>
-                      {formatMinutesWords(week.total)}
-                      <em> / {formatMinutesWords(snapshot.settings.weeklyStudyGoalMinutes)}</em>
-                    </strong>
-                  </div>
-                  <div className="island-week-chart" role="img" aria-label="Số phút học theo từng ngày trong tuần">
-                    <div className="island-week-bars">
-                      {week.days.map((day) => (
-                        <span
-                          key={day.date}
-                          className={`island-week-bar${day.isToday ? ' is-today' : ''}`}
-                          style={{ height: `${Math.max(9, Math.round((day.minutes / weekMax) * 100))}%` }}
-                          title={`${day.label}: ${formatMinutesWords(day.minutes)}`}
-                        >
-                          <i />
-                        </span>
-                      ))}
-                    </div>
-                    <div className="island-week-labels">
-                      {week.days.map((day) => (
-                        <span key={day.date} className={day.isToday ? 'is-today' : undefined}>{day.label}</span>
-                      ))}
-                    </div>
-                  </div>
+                  ) : (
+                    <div className="island-all-clear"><Sparkles size={14} /> Chưa có điểm nào dưới ngưỡng.</div>
+                  )}
                 </section>
+
+                <button type="button" className="island-tonight-card" onClick={() => openDashboard('#/tonight')}>
+                  <span className="island-tonight-icon"><MoonStar size={17} /></span>
+                  <span>
+                    <strong>Tối nay học gì?</strong>
+                    <small>Chọn quỹ thời gian, DuDu chia việc vừa sức</small>
+                  </span>
+                  <ArrowRight size={15} />
+                </button>
               </div>
             </div>
 
             <footer className="island-actions">
+              <button
+                type="button"
+                className="island-btn island-btn-primary"
+                onClick={() => openDashboard('#/overview')}
+              >
+                <LayoutDashboard size={14} /> Bảng điều khiển
+              </button>
               <button
                 type="button"
                 className="island-btn island-btn-ghost"
@@ -563,20 +762,18 @@ export default function IslandApp() {
                 <PrimaryIcon size={14} className={busy ? 'spin' : undefined} />
                 {busy ? 'Đang xử lý…' : primaryLabel}
               </button>
-              <button
-                type="button"
-                className="island-btn island-btn-primary"
-                onClick={() => openDashboard('#/overview')}
-              >
-                <LayoutDashboard size={14} /> Mở bảng điều khiển
-              </button>
             </footer>
           </div>
         )}
 
         {notice && (
           <div className={`island-notice${notice.error ? ' island-notice-error' : ''}`} role="status">
-            {notice.text}
+            <span>{notice.text}</span>
+            {notice.undo && (
+              <button type="button" className="island-notice-undo" onClick={undoAttention}>
+                Hoàn tác
+              </button>
+            )}
           </div>
         )}
       </div>

@@ -1,17 +1,23 @@
 import type {
+  AttentionDismissals,
   Assessment,
   AssessmentKind,
   Course,
   CourseTone,
   Settings,
   Snapshot,
+  SnapshotSync,
   StudentProfile,
   TaskItem,
   UthSyncPayload,
 } from '../types';
+import { getAttentionItems } from './analytics';
+import { buildSyncChanges } from './syncDiff';
 
 export const SNAPSHOT_KEY = 'dudu.snapshot.v1';
 export const SNAPSHOT_EVENT = 'dudu:snapshot-updated';
+/** Đánh dấu người dùng chủ động "Khôi phục dữ liệu mẫu": tạm dừng tự đồng bộ nền. */
+export const DEMO_PIN_KEY = 'dudu.demoPinned.v1';
 
 const TONES: CourseTone[] = ['indigo', 'sky', 'teal', 'amber', 'violet', 'rose'];
 const KINDS: AssessmentKind[] = ['quiz', 'assignment', 'attendance', 'project', 'midterm', 'final', 'other'];
@@ -118,6 +124,45 @@ function isProfile(value: unknown): value is StudentProfile {
   );
 }
 
+function isSyncState(value: unknown): value is SnapshotSync {
+  if (!isRecord(value)) return false;
+  if (
+    value.changes !== undefined &&
+    (!Array.isArray(value.changes) ||
+      !value.changes.every(
+        (change) =>
+          isRecord(change) &&
+          typeof change.id === 'string' &&
+          typeof change.kind === 'string' &&
+          typeof change.text === 'string',
+      ))
+  ) {
+    return false;
+  }
+  return (
+    isDateString(value.at) &&
+    typeof value.partial === 'boolean' &&
+    (value.gradesAt === null || isDateString(value.gradesAt)) &&
+    (value.calendarAt === null || isDateString(value.calendarAt)) &&
+    typeof value.calendarOk === 'boolean' &&
+    isNumber(value.coursesTotal) &&
+    isNumber(value.coursesUpdated) &&
+    isNumber(value.coursesFailed)
+  );
+}
+
+function isDismissalMap(value: unknown): boolean {
+  return (
+    value === undefined ||
+    (isRecord(value) && Object.values(value).every((entry) => isDateString(entry)))
+  );
+}
+
+function isAttentionDismissals(value: unknown): value is AttentionDismissals {
+  if (!isRecord(value)) return false;
+  return isDismissalMap(value.handled) && isDismissalMap(value.snoozed);
+}
+
 /** Kiểm tra đủ sâu để file JSON nhập tay không làm vỡ dashboard. */
 export function isSnapshot(value: unknown): value is Snapshot {
   if (!isRecord(value)) return false;
@@ -138,6 +183,8 @@ export function isSnapshot(value: unknown): value is Snapshot {
   if (value.warnings !== undefined && (!Array.isArray(value.warnings) || !value.warnings.every((w) => typeof w === 'string'))) {
     return false;
   }
+  if (value.sync !== undefined && !isSyncState(value.sync)) return false;
+  if (value.attention !== undefined && !isAttentionDismissals(value.attention)) return false;
   return true;
 }
 
@@ -185,27 +232,152 @@ export function subscribeSnapshot(listener: (snapshot: Snapshot) => void): () =>
 
 /** Gộp payload mới quét từ UTH vào snapshot hiện có. */
 export function mergeUthPayload(previous: Snapshot, payload: UthSyncPayload): Snapshot {
-  const incomingTasks = payload.tasks ?? [];
+  const report = payload.report;
+  const previousIsUth = previous.source === 'uth';
+  const previousCourses = new Map(previous.courses.map((course) => [course.id, course]));
+  const incomingCourses = payload.courses ?? [];
   const previousById = new Map(previous.tasks.map((task) => [task.id, task]));
+  const calendarOk = report ? report.calendarOk : true;
+
+  // Giữ dữ liệu "tốt gần nhất" theo từng môn: môn tải lỗi hoặc báo cáo rỗng tạm thời
+  // không được xoá mất điểm/hạn cũ. Riêng tín chỉ người dùng đã sửa tay thì luôn giữ.
+  const normalizedName = (text: string) =>
+    text
+      .toLocaleLowerCase('vi')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-z0-9]+/g, ' ')
+      .trim();
+  const mergeCredit = (previousCourse: Course | undefined, incoming: Course): Pick<Course, 'credits' | 'creditsEstimated'> => {
+    if (previousCourse && previousCourse.creditsEstimated === false) {
+      return { credits: previousCourse.credits, creditsEstimated: false };
+    }
+    return { credits: incoming.credits, creditsEstimated: incoming.creditsEstimated };
+  };
+  const carryDueFromPrevious = (previousCourse: Course, incoming: Course): Course => ({
+    ...incoming,
+    assessments: incoming.assessments.map((assessment) => {
+      if (assessment.dueAt) return assessment;
+      const old = previousCourse.assessments.find(
+        (item) => item.id === assessment.id || normalizedName(item.name) === normalizedName(assessment.name),
+      );
+      if (!old?.dueAt && !old?.url) return assessment;
+      return {
+        ...assessment,
+        ...(old.dueAt ? { dueAt: old.dueAt } : {}),
+        ...(old.url ? { url: old.url } : {}),
+        // Bảng điểm không nói đã nộp hay chưa; khi khôi phục dueAt từ lần trước,
+        // trả lại trạng thái "upcoming" để không hiển thị nhầm "Chưa diễn ra".
+        ...(old.dueAt && assessment.status === 'not-graded' ? { status: 'upcoming' as const } : {}),
+      };
+    }),
+  });
+
+  const mergedCourses: Course[] = [];
+  let preservedEmpty = 0;
+  for (const incoming of incomingCourses) {
+    const old = previousIsUth ? previousCourses.get(incoming.id) : undefined;
+    const creditsPatch = mergeCredit(old, incoming);
+    const baseIncoming = { ...incoming, ...creditsPatch };
+    if (old && incoming.assessments.length === 0 && old.assessments.length > 0) {
+      // Bảng điểm trả rỗng bất thường → giữ môn cũ; cập nhật metadata cơ bản.
+      mergedCourses.push({ ...old, ...creditsPatch, name: incoming.name || old.name, shortName: incoming.shortName ?? old.shortName, code: incoming.code || old.code });
+      preservedEmpty += 1;
+      continue;
+    }
+    mergedCourses.push(old ? carryDueFromPrevious(old, baseIncoming) : baseIncoming);
+  }
+  if (report && previousIsUth) {
+    for (const failedId of report.coursesFailed) {
+      if (mergedCourses.some((course) => course.id === failedId)) continue;
+      const old = previousCourses.get(failedId);
+      if (old) mergedCourses.push(old);
+    }
+  }
+
+  const incomingTasks = payload.tasks ?? [];
+  // Last-known-good: sự kiện cũ không còn trong cửa sổ lịch / lần đọc lỗi vẫn được giữ,
+  // trừ khi nó đã được đại diện bởi một đầu điểm (kể cả đã chấm) — tránh task "quá hạn" ảo.
+  const coveredByAssessment = (task: TaskItem): boolean => {
+    const course = mergedCourses.find((item) => item.id === task.courseId);
+    if (!course) return false;
+    const key = normalizedName(task.title);
+    return course.assessments.some(
+      (assessment) =>
+        normalizedName(assessment.name) === key &&
+        (assessment.dueAt != null || assessment.score != null || assessment.status === 'graded'),
+    );
+  };
+  const preservedUthTasks =
+    report && previousIsUth
+      ? previous.tasks.filter(
+          (task) =>
+            task.id.startsWith('uth-event-') &&
+            !incomingTasks.some((incoming) => incoming.id === task.id) &&
+            !coveredByAssessment(task),
+        )
+      : [];
+  const nextTasks = [...preservedUthTasks, ...incomingTasks];
   const manualTasks = previous.tasks.filter(
-    (task) => !task.id.startsWith('uth-event-') && !incomingTasks.some((incoming) => incoming.id === task.id),
+    (task) => !task.id.startsWith('uth-event-') && !nextTasks.some((incoming) => incoming.id === task.id),
   );
   // Giữ dấu "đã xong" của các việc UTH trùng id; deadline tự thêm không bị xoá sau đồng bộ.
-  const mergedIncoming = incomingTasks.map((task) =>
+  const mergedIncoming = nextTasks.map((task) =>
     previousById.get(task.id)?.completed ? { ...task, completed: true } : task,
   );
   const wasDemo = previous.source === 'demo';
-  return {
+  const updatedCount = report ? report.coursesOk.filter((id) => !report.coursesEmpty.includes(id)).length : 0;
+  const sync: SnapshotSync | undefined = report
+    ? {
+        at: report.at || payload.syncedAt,
+        partial: report.coursesFailed.length > 0 || !report.calendarOk || preservedEmpty > 0,
+        gradesAt: updatedCount > 0 ? report.at || payload.syncedAt : previous.sync?.gradesAt ?? null,
+        calendarAt: report.calendarOk ? report.at || payload.syncedAt : previous.sync?.calendarAt ?? null,
+        calendarOk: report.calendarOk,
+        coursesTotal: report.coursesTotal,
+        coursesUpdated: updatedCount,
+        coursesFailed: report.coursesFailed.length,
+      }
+    : previous.sync;
+  const candidate: Snapshot = {
     ...previous,
     source: 'uth',
     syncedAt: payload.syncedAt,
     profile: { ...previous.profile, ...payload.profile },
-    courses: payload.courses,
+    courses: mergedCourses,
     tasks: [...manualTasks, ...mergedIncoming],
     // Nhật ký học của bản demo là minh hoạ; khi có dữ liệu thật thì đừng trộn vào.
     studyLog: wasDemo ? [] : previous.studyLog,
     warnings: payload.warnings ?? [],
+    ...(sync ? { sync } : {}),
   };
+  // "Có gì mới trên UTH?" — so với snapshot UTH liền trước (bỏ qua lần đầu từ demo).
+  if (report && candidate.sync && previous.source === 'uth') {
+    const changes = buildSyncChanges(previous, candidate);
+    if (changes.length) candidate.sync = { ...candidate.sync, changes };
+    else if (previous.sync?.at === candidate.sync.at && previous.sync.changes?.length) {
+      // Cùng một payload được merge lần hai (vd. auto-sync island + đồng bộ tay ở dashboard):
+      // giữ lại "Có gì mới" của lần đầu thay vì xoá sạch.
+      candidate.sync = { ...candidate.sync, changes: previous.sync.changes };
+    }
+  }
+  // Bỏ trạng thái "đã xử lý / hoãn" của những việc không còn tồn tại sau đồng bộ.
+  const validIds = new Set(
+    getAttentionItems(candidate, new Date(report?.at || payload.syncedAt), { ignoreDismissals: true }).map((item) => item.id),
+  );
+  const handled = Object.fromEntries(
+    Object.entries(previous.attention?.handled ?? {}).filter(([id]) => validIds.has(id)),
+  );
+  const snoozed = Object.fromEntries(
+    Object.entries(previous.attention?.snoozed ?? {}).filter(([id]) => validIds.has(id)),
+  );
+  const next: Snapshot = { ...candidate };
+  if (Object.keys(handled).length || Object.keys(snoozed).length) {
+    next.attention = { handled, snoozed };
+  } else {
+    delete next.attention;
+  }
+  return next;
 }
 
 export function fileSafeTimestamp(iso: string): string {

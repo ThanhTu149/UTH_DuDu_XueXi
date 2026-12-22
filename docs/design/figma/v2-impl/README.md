@@ -1,0 +1,1 @@
+Ảnh Figma v2.1 · [01 Widget gọn](https://www.figma.com/design/QIbqwWnF9jr3kHcSg8vZUa?node-id=36-106) · [02 Widget chi tiết](https://www.figma.com/design/QIbqwWnF9jr3kHcSg8vZUa?node-id=36-107) · [03 Tối nay](https://www.figma.com/design/QIbqwWnF9jr3kHcSg8vZUa?node-id=37-105) · [04 Tổng quan](https://www.figma.com/design/QIbqwWnF9jr3kHcSg8vZUa?node-id=38-105).

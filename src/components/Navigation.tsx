@@ -10,11 +10,11 @@ import {
   Settings,
   Target,
   Bell,
-  Sprout,
+  MoonStar,
 } from 'lucide-react';
 import type { Snapshot } from '../types';
 import type { Route, AppView } from '../lib/routes';
-import { formatRelativeSync } from '../lib/date';
+import { formatLongDate, formatRelativeSync } from '../lib/date';
 import { cx } from './ui';
 
 type IconType = ComponentType<SVGProps<SVGSVGElement> & { size?: number | string; strokeWidth?: number }>;
@@ -29,6 +29,7 @@ interface NavItem {
 
 export const NAV_ITEMS: NavItem[] = [
   { view: 'overview', label: 'Tổng quan', shortLabel: 'Tổng quan', icon: LayoutDashboard, href: '#/overview' },
+  { view: 'tonight', label: 'Tối nay học gì', shortLabel: 'Tối nay', icon: MoonStar, href: '#/tonight' },
   { view: 'courses', label: 'Môn học', shortLabel: 'Môn', icon: BookOpen, href: '#/courses' },
   { view: 'grades', label: 'Điểm số', shortLabel: 'Điểm', icon: BarChart3, href: '#/grades' },
   { view: 'calendar', label: 'Lịch & deadline', shortLabel: 'Lịch', icon: CalendarDays, href: '#/calendar' },
@@ -37,6 +38,7 @@ export const NAV_ITEMS: NavItem[] = [
 
 export const VIEW_TITLE: Record<AppView, string> = {
   overview: 'Tổng quan',
+  tonight: 'Tối nay học gì',
   courses: 'Môn học',
   course: 'Môn học',
   grades: 'Điểm số',
@@ -47,6 +49,7 @@ export const VIEW_TITLE: Record<AppView, string> = {
 
 export const VIEW_ICON: Record<AppView, IconType> = {
   overview: LayoutDashboard,
+  tonight: MoonStar,
   courses: BookOpen,
   course: BookOpen,
   grades: BarChart3,
@@ -62,13 +65,11 @@ function isActive(item: NavItem, route: Route): boolean {
 
 export function BrandMark({ compact = false }: { compact?: boolean }) {
   return (
-    <a className={cx('brand', compact && 'brand-compact')} href="#/overview" aria-label="DuDu x UTH — Tổng quan">
-      <span className="brand-mark" aria-hidden="true">
-        <Sprout size={compact ? 18 : 21} strokeWidth={2.4} />
-      </span>
+    <a className={cx('brand', compact && 'brand-compact')} href="#/overview" aria-label="DuDu × UTH — Tổng quan">
+      <img className="brand-avatar" src="./brand/dudu-avatar.png" alt="" width={compact ? 34 : 48} height={compact ? 34 : 48} />
       <span className="brand-text">
-        <strong>DuDu x UTH</strong>
-        {!compact && <small>UTH Learning Companion</small>}
+        <strong>DuDu <em>×</em> UTH</strong>
+        {!compact && <small>Góc học tập</small>}
       </span>
     </a>
   );
@@ -118,16 +119,25 @@ export function Sidebar({
         </a>
       </nav>
       <div className="sidebar-bottom">
-        <div className="sync-pill" title="Dữ liệu học tập được lưu cục bộ trên máy này">
+        <div
+          className={cx('sync-pill', snapshot.source === 'uth' && snapshot.sync?.partial && 'sync-pill-partial')}
+          title={
+            snapshot.source === 'uth' && snapshot.sync?.partial
+              ? 'Lần đồng bộ gần nhất chỉ đọc được một phần — dữ liệu cũ của phần lỗi vẫn được giữ'
+              : 'Dữ liệu học tập được lưu cục bộ trên máy này'
+          }
+        >
           <span className="sync-dot" />
           <span>
             {snapshot.source === 'demo'
               ? 'Dữ liệu minh hoạ · mới tạo'
-              : `Đã đồng bộ ${formatRelativeSync(snapshot.syncedAt)}`}
+              : snapshot.sync?.partial
+                ? 'Đồng bộ một phần — xem Cài đặt'
+                : `Đã đồng bộ ${formatRelativeSync(snapshot.syncedAt)}`}
           </span>
         </div>
         <a className="sidebar-profile" href="#/settings">
-          <span className="avatar">{snapshot.profile.initials}</span>
+          <img className="avatar avatar-img" src="./brand/dudu-avatar.png" alt="" width={44} height={44} />
           <span className="sidebar-profile-text">
             <strong>{snapshot.profile.name}</strong>
             <small>{snapshot.profile.bio || 'Sinh viên UTH'}</small>
@@ -164,7 +174,10 @@ export function Topbar({
       </div>
       <div className="topbar-page">
         <PageIcon size={19} strokeWidth={2} />
-        <span>{VIEW_TITLE[route.view]}</span>
+        <div className="topbar-page-copy">
+          <span>{VIEW_TITLE[route.view]}</span>
+          <small>{formatLongDate(new Date())} · {snapshot.profile.termLabel}</small>
+        </div>
       </div>
       <div className="topbar-actions">
         <button className="topbar-search" type="button" onClick={onOpenSearch}>
@@ -174,7 +187,7 @@ export function Topbar({
         </button>
         <button className="btn btn-primary topbar-sync" type="button" onClick={onSync} disabled={syncing}>
           <RefreshCw size={16} className={syncing ? 'spin' : undefined} />
-          {syncing ? 'Đang đồng bộ…' : 'Đồng bộ UTH'}
+          {syncing ? 'Đang đồng bộ…' : snapshot.source === 'demo' ? 'Đăng nhập UTH' : 'Đồng bộ UTH'}
         </button>
         <button
           className="icon-button topbar-bell"
@@ -185,9 +198,7 @@ export function Topbar({
           <Bell size={18} />
           {hasAlerts && <span className="bell-dot" />}
         </button>
-        <span className="avatar avatar-top" title={snapshot.profile.name}>
-          {snapshot.profile.initials}
-        </span>
+        <img className="avatar avatar-top avatar-img" src="./brand/dudu-avatar.png" alt={snapshot.profile.name} title={snapshot.profile.name} width={38} height={38} />
       </div>
     </header>
   );
@@ -196,9 +207,10 @@ export function Topbar({
 export function MobileNav({ route }: { route: Route }) {
   const item = NAV_ITEMS.find((n) => isActive(n, route)) ?? NAV_ITEMS[0];
   const activeView = item.view;
+  const mobileItems = NAV_ITEMS.filter((n) => n.view !== 'tonight');
   return (
     <nav className="mobile-nav" aria-label="Điều hướng di động">
-      {NAV_ITEMS.map((n) => {
+      {mobileItems.map((n) => {
         const Icon = n.icon;
         return (
           <a

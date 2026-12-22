@@ -1,117 +1,141 @@
-# QA_REPORT — DuDu x UTH (Electron desktop)
+# QA_REPORT — DuDu × UTH v2 (QA v2)
 
-- **Ngày review:** 22/12/2026 (Asia/Ho_Chi_Minh). Code chốt ~21:25, cập nhật nhỏ đến ~21:33.
-- **Người review:** `qa-reviewer` (task-3) — read-only; chỉ ghi file này.
-- **Phạm vi:** bản Electron "DuDu x UTH" sau khi user đổi hướng (Chrome extension cũ đã bị xoá, không còn review): `electron/main.ts`, `electron/preload.ts`, `electron/uth.ts`, widget `src/island/*`, dashboard `src/App.tsx`, `src/screens/*`, `src/lib/*`, `src/components/*`, `src/types.ts`, `scripts/build-electron.mjs`, `scripts/package-app.mjs`, `scripts/e2e-smoke.mjs`, `vite.config.ts`, `index.html`, `island.html`, CI/README/ARCHITECTURE/PRIVACY liên quan.
-- **Cách kiểm chứng:** đọc code; `npx tsc --noEmit`; `npx vitest run`; `npm run build`; `npm run test:e2e`; chạy hàm thuần qua bundle esbuild; đọc fixture Moodle bằng `linkedom`; chạy Electron thật ở **instance cô lập** (`--user-data-dir` trong temp + `--remote-debugging-port`, điều khiển bằng Playwright CDP): đo `scrollHeight/clientHeight`, bounds cửa sổ, localStorage/storage event, luồng dashboard/login/logout.
-- **Ký hiệu:** ✅ = đã sửa & kiểm chứng lại; ⚠️ = hạn chế đã biết (đã ghi trong README, không tính là lỗi); — = chưa kiểm chứng được trong môi trường này.
+- **Ngày review:** 23/12/2026, 01:00–01:27 (Asia/Ho_Chi_Minh). Mốc code chốt: ~01:25 (đã gồm đợt sửa P2 cuối 01:24–01:25; re-check cuối lúc 01:26–01:27).
+- **Người review:** `qa-reviewer` (task-6) — read-only; chỉ ghi file này. Không commit/push.
+- **Bối cảnh:** v2 (package `0.2.0`, chưa commit) trên nền Electron "DuDu × UTH": đồng bộ tin cậy/partial, `syncDiff` "Có gì mới", tài khoản UTH lưu mã hoá DPAPI + auto-login, widget quick actions/auto-sync, Tonight planner, Settings credits/tài khoản, Dashboard nhãn "Điểm TB tạm tính"/coverage/partial.
+- **Ràng buộc đã tuân thủ:** **không đăng nhập UTH, không đọc/in/copy `userData/uth-account.bin` hay bất kỳ secret nào**, không điều khiển app Electron đang chạy.
+- **Phạm vi:** `electron/credentials.ts`, `electron/main.ts`, `electron/preload.ts`, `electron/uth.ts`; `src/lib/{storage,syncDiff,analytics,studyPlan,uthParser,desktop}.ts`; `src/island/IslandApp.tsx` (+css); `src/screens/{Tonight,Settings,Dashboard,Grades,CourseDetail,CalendarPage,Planner,...}.tsx`; `src/App.tsx`; `src/types.ts`; `tests/*`; `scripts/{e2e-smoke,build-electron,package-app}.mjs`; `README/docs ARCHITECTURE/PRIVACY`; `package.json`.
+- **Cách kiểm chứng:** đọc code; `npx tsc --noEmit`; `npx vitest run`; `npm run build`; `npm run test:e2e`; bundle hàm thuần bằng esbuild rồi chạy repro cho `mergeUthPayload`/`getAttentionItems`/`buildTonightPlan`/`buildSyncChanges`/`getLowAssessments`; đối chiếu test mới & docs. (Không chạy live UTH/DPAPI theo yêu cầu.)
 
-## 1. Kết luận nhanh
+## 1. Kết luận nhanh (mốc chốt 01:25, re-check 01:27)
 
 | Mức | Còn tồn tại | Ghi chú |
 | --- | --- | --- |
-| **P0** (mất dữ liệu, leo thang đặc quyền, RCE) | **0** | Không phát hiện. |
-| **P1** (lỗi logic/UX nghiêm trọng) | **0** | 5 lỗi P1 phát hiện trong đợt review đã được root sửa và kiểm chứng lại. |
-| **P2** (lỗi nhỏ, không chặn phát hành) | **0** | Các lỗi P2 đã phát hiện đều đã sửa (danh sách mục 3). Còn lại chỉ là hạn chế đã biết (mục 5). |
+| **P0** | **0** | Không phát hiện. |
+| **P1** | **0** | 5 lỗi P1 phát hiện trong đợt review đã được root sửa và tôi kiểm chứng lại (mục 2). |
+| **P2** | **0** | 3 P2 nhỏ phát hiện ở mốc 01:23 (cross-window re-merge, message need-login ở widget, auto-login khi demo + credential cũ) đã được root sửa & tôi re-check (mục 4). |
 
-**Kiểm chứng tự động tại mốc chốt (21:32–21:33):**
+**Kiểm chứng tự động tại mốc chốt:**
 
 ```text
-npx tsc --noEmit   → 0 lỗi (tsconfig đã gồm electron/)
-npx vitest run     → 3 file, 69/69 test pass (analytics 27, storage 13, uthParser 29)
-npm run build      → OK (tsc + vite: dashboard/island + esbuild: main/preload → dist-electron)
-npm run test:e2e   → 37 assertion pass, 0 page error
+npx tsc --noEmit   → 0 lỗi
+npx vitest run     → 4 file, 89/89 pass
+                     (analytics 27 · storage 13 · uthParser 29 · v2 20)
+npm run build      → OK (tsc + vite dashboard/island + esbuild main/preload)
+npm run test:e2e   → 49 assertion pass, 0 page error
 ```
 
-**Kiểm chứng live (Electron thật, bản build chốt):** widget gọn `360×360` và chi tiết `480×480` hiển thị đủ nội dung (không tràn/cắt); mở dashboard thì đảo thu gọn/ẩn, đóng dashboard thì hiện lại; `localStorage` + `storage` event đồng bộ island ↔ dashboard; nạp `island-window.json` đúng vị trí đã lưu. Chi tiết ở mục 4.
+**Lịch sử nhanh:** v1 (22/12, 69 test/37 assertion) đã được thay thế bởi báo cáo này; các lỗi v1 đã sửa trong đợt trước vẫn giữ (xem mục 7).
 
-## 2. Lỗi phát hiện trong đợt review — tất cả đã được sửa & xác nhận
+## 2. Lỗi P1 phát hiện trong đợt review → đã sửa → đã xác nhận
 
-> Mỗi dòng là một lỗi thật đã thấy bằng code/bằng chứng; cột "Kiểm chứng" là cách xác nhận lại sau khi sửa.
+### P1-1. Mất deadline quá hạn sau sync + "deadline-removed" giả (calendar window & limit)
+- **Trước:** `uth.ts` chỉ lùi lịch 1 ngày (`timesortfrom: nowSec - 86_400`), `limitnum: 50`, `aftereventid: 0` (không phân trang); `storage.ts` chỉ carry `dueAt`/task cũ khi `!calendarOk`. Repro: previous UTH có assessment + task `uth-event-*` quá hạn 3 ngày; sync kế tiếp `calendarOk=true` (event ra khỏi cửa sổ) → `dueAt` = undefined, task biến mất, `sync.changes` báo `deadline-removed` "không còn trong lịch UTH", `getAttentionItems` không còn việc quá hạn. >50 action event trong 180 ngày cũng bị cắt tương tự.
+- **Đã sửa:** `electron/uth.ts:288-316` `fetchActionEventsByTimesort` phân trang `aftereventid` tối đa 12×50; `:318-343` `getCalendarEvents` dùng `now − 120 ngày … now + 180 ngày`; `src/lib/storage.ts:257-274` **luôn** carry `dueAt`/`url` (và status `upcoming` nếu `not-graded`) khi incoming thiếu; `:301-319` giữ task `uth-event-*` last-known-good, trừ khi `coveredByAssessment` (cùng môn + tên chuẩn hoá, assessment có `dueAt`/`score`/`graded`); `syncDiff` bỏ deadline cho assessment đã chấm / task đã được đại diện.
+- **Xác nhận:** repro cũ (quá hạn 3 ngày, event vắng, `calendarOk=true`) → `dueAt` giữ nguyên, task cũ giữ, `changes` rỗng, attention vẫn có việc quá hạn. Test mới pass.
+- **Đánh đổi đã ghi docs:** last-known-good khiến event bị UTH xoá thật vẫn còn (không có `deadline-removed` cho task độc lập) — có ghi rõ trong README/ARCHITECTURE.
 
-| # | Mức | Lỗi đã phát hiện | Sửa (vị trí) | Kiểm chứng |
-| --- | --- | --- | --- | --- |
-| 1 | **P1** | **Nhắc deadline dữ liệu DEMO.** Lần chạy đầu / sau "Khôi phục dữ liệu mẫu", effect nhắc chạy với `snapshot` demo → gọi `window.dudu.notify`, ghi `dudu.notified.v1` cho deadline bịa. | `IslandApp.tsx:221-252`: chỉ chạy khi `snapshot.source === 'uth'`; reset ở `Settings.tsx` xoá `dudu.notified.v1`. | Profile mới sau khởi động: `localStorage['dudu.notified.v1'] === null`; code guard rõ ràng. |
-| 2 | **P1** | **Quá hạn bị coi là "Chưa nộp" / môn "Nguy cơ".** `enrichAssessmentsWithEvents` gán `status='missing'` chỉ vì `dueAt` đã qua; `courseStats` → risk; `getAttentionItems` → kind `missing`; Grades/CourseDetail hiện "Chưa nộp"; health bị trừ. | `uthParser.ts:459-464` giữ `upcoming` (không suy `missing`); `analytics.ts:242-256` kind `deadline` + detail "Quá hạn chưa có điểm"; `Grades.tsx:205-214`, `CourseDetail.tsx:42-52` nhãn "Quá hạn chưa có điểm". | Quiz quá hạn 3 ngày, chưa điểm: status `upcoming`, course `good`, attention `{kind:'deadline', meta:'Quá hạn 3 ngày', detail:'Quá hạn chưa có điểm · trọng số 30%'}`, health 92 (không còn bị trừ oan). |
-| 3 | **P1** | **`currentScore` lấy từ `total.percent` dù chưa chấm hết** → lệch với công thức `earned = score × gradedWeight` của CourseDetail/Planner (`averageNeededForTarget`). | `courseFromGradeReport` chỉ set `currentScore` khi `fullyGraded` (`uthParser.ts:336-342`). | Unit test `courseFromGradeReport` (partial graded → `currentScore` undefined; fully graded → 9.8) pass. |
-| 4 | **P1** | **Event `eventtype: 'open'` bị dùng làm deadline.** `tasksFromCalendarEvents` ban đầu biến "quiz mở" thành việc; sau đó `enrichAssessmentsWithEvents` vẫn nhận event `open` → gán `dueAt` = ngày mở → báo "Quá hạn chưa có điểm" dù chưa tới hạn nộp. | Helper dùng chung `isDeadlineCalendarEvent` (`uthParser.ts:400-406`, dùng ở `:415` và `:442`): bỏ `open`, `modulename` course/category/user, `isactionevent=false`. | Event quiz `open` quá khứ: `tasksFromCalendarEvents` 0 task; `enrich` không gán `dueAt`, status `not-graded`; event `close` vẫn gán `dueAt` + `upcoming`. Test mới pass. |
-| 5 | **P1** | **Tín chỉ & hồ sơ vẫn là dữ liệu mẫu sau sync UTH.** `credits=1`/môn (`creditsEstimated=true`), GPA/Planner/"Tín chỉ tích luỹ x/24" dùng số ước tính; `name` "Lê Thanh Tú"/`initials`/`bio`/`creditsGoal 24` demo còn nguyên vì `uth.ts` chỉ set `term/termLabel/university`, `mergeUthPayload` giữ `previous.profile`. | Đã ghi nhãn "ước tính" ở Dashboard/Island/Courses/CourseDetail; README ghi rõ giới hạn & cách sửa JSON. **Không có UI sửa tín chỉ/hồ sơ** → xem mục 5 (hạn chế đã biết). | Đọc README (mục Giới hạn) + kiểm tra nhãn "ước tính" trong code; không còn bị coi là bug ẩn. |
-| 6 | **P1** | **Widget cũ (420×620) luôn nổi đè dashboard/login** vì `alwaysOnTop('screen-saver')` và không thu gọn/ẩn khi mở workspace. | `main.ts:290-309` (`hideIslandForWorkspace`/`restoreIslandAfterWorkspace`); `openDashboard` + `loginUth` gọi hide; `closed` gọi restore. | Live: mở dashboard → đảo `is-compact` + ẩn (bản trước đo `vis=False`); đóng dashboard → chỉ còn island, `hasFocus=true`; mở login → đảo thu gọn/ẩn; đóng login → restore. |
-| 7 | **P2** | **`isSnapshot` nhận ngày không hợp lệ / field tuỳ chọn sai kiểu** (`syncedAt`, `assessment.dueAt` chỉ check `typeof string`) → `formatTimeVN/formatDue` ném `RangeError`, ErrorBoundary chỉ reload → kẹt. | `storage.ts:28-34,40-118,121-142`: `Date.parse` cho `syncedAt/dueAt/gradedAt/lastActivityAt`, `studyLog` đúng `YYYY-MM-DD`, validate optional (`shortName`, `note`, `url`, `room`, …); `ErrorBoundary.tsx:32-52` thêm "Khôi phục dữ liệu mẫu" (xoá snapshot/planner/notified). | `isSnapshot` với `syncedAt='not-a-date'` hoặc `dueAt='not-a-date'` → `false`; 69 test pass. |
-| 8 | **P2** | **Bỏ qua HTTP status & không có timeout.** `fetchPage` trả `status` nhưng không dùng → 5xx bị coi là đã đăng nhập / báo nhầm "hết phiên"; request treo có thể giữ busy vô hạn. | `uth.ts:27,59-75` `AbortController` 25 s; `uth.ts:84-86,103-105` ném lỗi khi status ≥ 400; `main.ts:483-488` `syncInFlight` gộp sync song song. | Đọc code; `tsc` pass; unit/integration không gọi mạng thật. |
-| 9 | **P2** | **Sức khoẻ = 0/100 khi chưa có GPA** → "Cần cứu ngay vài môn"/"Cần chỉnh nhịp" dù chưa có điểm. | Dashboard: `hasGrades` → hiển thị `—` / "Chưa có điểm"; Island: `healthText` "Chưa có điểm", `healthRingValue` null → ring `—`, aria-label "Chưa có điểm để tính sức khoẻ học kỳ". | Đọc code (`Dashboard.tsx:79-80`; `IslandApp.tsx:276-278,322,426`); test pass. |
-| 10 | **P2** | **`second-instance` / dashboard minimized**: mở lại app khi dashboard đang mở sẽ lộ widget ẩn thay vì focus dashboard; `openDashboard` không restore cửa sổ minimized. | `main.ts` `second-instance`: ưu tiên dashboard → login → island; `openDashboard`: `if (isMinimized()) restore()`. | Đọc code. |
-| 11 | **P2** | **Không báo khi phím tắt Alt+Shift+D bị app khác chiếm**; tray vẫn ghi "Phím tắt: Alt+Shift+D". | `shortcutAvailable` + tray label "…(đang bị chiếm)"; `toggleIsland` vẫn dùng tray/chuột. | Live: khi instance khác giữ phím tắt, stderr có cảnh báo, `shortcutAvailable=false`; code đọc lại. |
-| 12 | **P2** | **Race `loginResolver`**: đóng login window khi `checkUthAuth` đang chạy rồi mở lại ngay → promise mới có thể bị resolve nhầm/treo. | `main.ts` login: `closed` settle `cancelled` ngay; `finishLoginIfSuccessful` guard `loginWin !== win`; resolver gắn theo lượt. | Live (build trước): mở login → đóng → `cancelled`, đảo restore, không kẹt busy; logout OK, `uth.check()` false. Code cuối đọc lại. |
-| 13 | **P2** | **Mất deadline tự thêm / cờ "đã xong" khi sync; mất tab việc đã xong; toast sai khi bỏ xong.** | `storage.ts:159-180` giữ `manual-*` + `completed` của task UTH trùng id; reset `studyLog` khi `previous.source==='demo'`; `CalendarPage.tsx` thêm tab "Đã xong" + toggle 2 chiều; toast phân biệt "Đã đánh dấu xong…" / "Đã mở lại việc này." (`:168-176`). | Unit test storage; e2e; đọc code. |
-| 14 | **P2** | **Reset demo xoá dữ liệu thật không confirm; không xoá kịch bản planner; lưu `dudu.notified.v1` cũ.** | `Settings.tsx`: `window.confirm`; xoá `dudu.planner.v1` + `dudu.notified.v1`; reset `studyLog` demo. | e2e "Khôi phục dữ liệu mẫu…" pass; 69 test. |
-| 15 | **P2** | **CSP warning của Electron** (renderer không có CSP). | Thêm `<meta http-equiv="Content-Security-Policy">` vào `index.html:7-10` & `island.html:7-9` (`script-src 'self'`, `style-src 'self' 'unsafe-inline'`, font/img self/data…). | Reload island trên build mới: console **không còn** "Electron Security Warning (Insecure Content-Security-Policy)"; dashboard/island render bình thường. |
-| 16 | **P2** | **`tsconfig` không typecheck `electron/`** (chỉ src/extension/tests) → lỗi type của main/preload/uth lọt qua `npm run build` (esbuild chỉ transpile). | `tsconfig.json`: include `["src","electron","tests","vite.config.ts"]`, bỏ `extension`; `types: ["vite/client","node"]`. | `npx tsc --noEmit` = 0 (đã gồm main/preload/uth). |
-| 17 | **P2** | **CI & README còn theo extension cũ** (`npm run build:extension` không còn; README 67 test). | `.github/workflows/ci.yml`: tsc → test → build → e2e → upload `dist/`+`dist-electron/`; README cập nhật cho widget vuông, Electron, 69 test. | Đọc CI/README; `npm run test:e2e` chạy được; README: `69 test` ở cả 2 chỗ. |
-| 18 | **P2** | **`linesOf` dùng `innerText` trên document DOMParser** → Chrome trả về `textContent` không newline cho `<br>/<div>` → dính tên "TRẮC NGHIỆMTEST 1", mất category (phát hiện từ thời extension, vẫn áp dụng cho `linkedom`). | `uthParser.ts:16-49`: tự walk DOM, chèn `\n` tại `br`/block. | Chrome headless trước đây tái hiện lỗi; sau sửa: fixture `linkedom` parse đúng `category=TRẮC NGHIỆM, name=TEST 1`, `Tổng khóa học`, `currentScore 9.8`. Test `<br>` mới pass. |
-| 19 | **P2** | **`cleanCourseTitle` trượt học kỳ `HKII`** → `term` undefined → term/termLabel giữ demo cũ; Dashboard hardcode "HK I". | Regex term mở rộng (`HK[^\]]{1,20}`) + `termLabelFromCode` (HKII/HK1/HK2); Dashboard suy "HK II" từ `profile.term`. | `cleanCourseTitle('[HKII2627]…')` → term `HKII2627`, label "Học kỳ II · 2026–2027"; test pass. |
-| 20 | **P2** | **Planner lấy 0 cho môn chưa có điểm** → GPA dự kiến tụt giả (1 môn 9.0 + 1 môn chưa chấm → 4.5). | `Planner.tsx:36-46,62-65`: fallback bằng GPA hiện tại (hoặc 8.0). | Đọc code; e2e Planner pass. |
-| 21 | **P2** | **"Dưới ngưỡng"/"Cần cải thiện" đếm lệch** do `getLowAssessments` tính cả weight 0 còn bảng Grades bỏ weight ≤ 0. | `analytics.ts:187-194`: bỏ `assessment.weight <= 0`. | Quiz 0% điểm 4 + Bài 20% điểm 5: `lows.length=1` = records low 1. |
-| 22 | **P2** | **Widget vuông mới**: cần kiểm tra kích thước/cắt nội dung/kéo & nhớ vị trí. | `main.ts:19-22,107-176` (360×360 ↔ 480×480, anchor x+centerY, clamp workArea, `island-window.json`), `IslandApp.tsx` compact/detail. | Live: compact `360×360` `scrollH=clientH=346`, footer bottom 342; detail `480×480` `scrollH=clientH=466`; đặt anchor `{x:500,centerY:480}` → cửa sổ `500,300,360×360`; nạp lại đúng. |
-| 23 | **P2** | **Nhỏ khác đã dọn**: ring 0/100 khi chưa GPA; `eventtype 'open'`; README 67→69; toast; `moodleAjax` HTTP ≥400. | Đã sửa trong `IslandApp.tsx:276-278`, `uthParser.ts:400-406`, `README.md:215,293`, `CalendarPage.tsx:176`, `uth.ts:94-105`. | Test/tsc/e2e pass; kiểm tra lại bằng grep. |
+### P1-2. `getAttentionItems` chọn đầu điểm weight 0 làm "điểm yếu nhất môn"
+- **Trước:** `analytics.ts` vòng `weakestLow` không lọc `weight > 0`, trong khi `getLowAssessments` đã lọc. Repro: demo `mdt` + `{weight:0, score:2}` → `getLowAssessments` chỉ có Giữa kỳ 1 (6.5), nhưng attention trả `low-zero-low` "Quiz không trọng số chỉ đạt 2.0/10" và **mất `low-mdt-a1`**.
+- **Đã sửa:** `src/lib/analytics.ts:303-307` chỉ xét `assessment.weight > 0`; thêm `getWeakestLowAssessments` cho widget. **Xác nhận:** attention `mdt` giờ là `low-mdt-a1` (6.5); `getLowAssessments(zero-low)` = false; test v2 pass.
 
-## 3. Đã kiểm tra — không phát hiện lỗi
+### P1-3. "Đổi tài khoản" không đổi tài khoản, vẫn lưu credential chưa xác minh
+- **Trước:** `uth.ts` early-return `{ok:true, message:'Phiên UTH đang hoạt động.'}` khi session còn hạn (GET `/login/index.php` bị redirect) → không thử username/password mới; `main.ts` vẫn `saveUthAccount(...)`; Settings báo đã lưu; sync vẫn dưới phiên cũ.
+- **Đã sửa:** `electron/uth.ts:143-158` **luôn `await logoutUth()`** (fail nếu không xoá được) trước khi mở form/POST login, bỏ early-return; `:158-208` lấy `logintoken`, POST form, nhận diện lỗi trong body khi `response.url` rỗng, `checkUthAuth()` xác nhận; `electron/main.ts:523-541` chỉ `saveUthAccount` khi `result.ok`, trả `saved: boolean`; Settings chỉ báo "đã lưu mã hoá" khi `result.saved && info.hasSaved` (`Settings.tsx:117-124`).
+- **Xác nhận:** đọc code + PRIVACY.md v2 (đã nêu rõ logout trước, mất phiên cũ nếu nhập sai); không đăng nhập live theo ràng buộc task. (Đánh đổi: nhập sai khi đổi tài khoản sẽ mất phiên cũ — docs đã ghi.)
 
-- **Bảo mật vỏ Electron:** `contextIsolation: true`, `sandbox: true`, `nodeIntegration: false` cho island/dashboard; login window **không có preload**; preload chỉ expose whitelist `window.dudu` (không expose `ipcRenderer`); `setWindowOpenHandler` mở `http(s)` ra ngoài và deny còn lại; `will-navigate` chỉ cho `dudu://app/`; protocol `dudu://` có kiểm tra path traversal (`startsWith(distDir + path.sep)`); CSP meta đã bật; không `eval`/`innerHTML` dữ liệu người dùng trong app (React tự escape); import JSON qua `isSnapshot` validate sâu.
-- **Trạng thái/React:** App dùng `snapshotRef` tránh stale closure; `useEffect` subscribe có cleanup; StrictMode không sinh listener trùng; island tick `now` 30 s (hết stale `now` cũ); reminder chỉ với `source==='uth'`; busy khoá in-flight ở cả renderer & main (`syncInFlight`); `data` reset đúng khi đổi snapshot.
-- **Chia sẻ dữ liệu island ↔ dashboard:** cùng origin `dudu://app`, `localStorage['dudu.snapshot.v1']`; live xác nhận `storage` event bắn sang island khi đang ẩn, snapshot/studyLog cập nhật; đóng dashboard thì island restore.
-- **Parser/scraper:** `linkedom` + fixture Moodle đọc đúng 2 dòng đầu điểm + 1 dòng tổng; `linesOf` block/BR; `currentScore` chỉ khi fully graded; bỏ `eventtype open`; lọc `isactionevent=false`/course/category/user; `timesort` ưu tiên hơn `timestart`; fallback `inprogress → all → HTML link`; `isUsableUthCourses` chặn ghi đè toàn rỗng; `mergeUthPayload` giữ manual task/completed/studyLog hợp lý.
-- **Khác:** `dudu://app` path traversal; `open` filter; `isSnapshot`; `first` greeting; `getAttentionItems` overdue detail; reset demo; `logoutUth` clearStorageData; `second-instance`; tray sync chuyển dashboard khi dashboard mở (`triggerSyncFromTray`); `loadIslandAnchor` chống toạ độ ngoài màn hình; `moved` lưu anchor; `resetIslandPosition` (tray) đưa về trái.
+### P1-4. Auto-login sai credential lặp lại mỗi 10 phút → nguy cơ khoá tài khoản
+- **Trước:** `autoSync` không skip khi `needsLogin`; mỗi 10 phút `syncWithAutoLogin` lại `loginWithCredentials` với credential cũ; auto-login fail không có backoff.
+- **Đã sửa:** `IslandApp.tsx:226-255` `autoSync` guard `busyRef || needsLoginRef`; single-flight `busyRef` dùng chung với nút tay; skip khi `source==='demo'` + `dudu.demoPinned.v1`; `replaceSnapshot` (`:125-134`) clear `needsLogin` khi nhận snapshot UTH có `syncedAt` mới; App `handleSync` dùng `syncingRef` (`App.tsx:117-147`), `handleLogin` không còn closure `syncing` cũ; Settings disable "Mở cửa sổ UTH" khi `syncing` (`Settings.tsx:336`).
+- **Xác nhận:** code + test v2; autoSync fail dùng `response.message` (nêu rõ credential đã lưu sai), flag needsLogin một lần; `main.ts:503-510` `syncInFlight` gộp call song song.
+- **Tồn dư nhỏ lúc chốt 01:23** (demo + credential cũ; cross-window) đã được sửa ở đợt 01:24–01:25 — xem mục 4.
 
-## 4. Bằng chứng live đáng chú ý (Electron thật, instance cô lập)
+### P1-5. Quiz vừa chấm vẫn thành task "quá hạn" + "Có gì mới" báo vừa mất vừa thêm hạn
+- **Trước:** `enrichAssessmentsWithEvents` skip assessment `graded` → mất `dueAt`; `tasksFromCalendarEvents` dedupe theo `assessment.dueAt === task.dueAt` không khớp → event `close` còn trong cửa sổ thành `uth-event-*`; attention hiện task "Quá hạn" dù đã có điểm 9.0; `sync.changes` = `grade-added` + `deadline-added` + `deadline-removed`.
+- **Đã sửa:** `src/lib/uthParser.ts:470` chỉ `if (a.dueAt) return a;` (gắn `dueAt` cho cả graded, giữ status `graded`); `electron/uth.ts` dedupe task theo môn + tên chuẩn hoá (không so `dueAt`); `storage.ts` `coveredByAssessment`; `syncDiff` không báo deadline cho assessment đã chấm / task represented.
+- **Xác nhận:** repro cũ (điểm 9.0, close event −2h) → assessment graded vẫn có `dueAt`, `tasks=[]`, attention rỗng, `changes` chỉ còn `grade-added`; test mới pass.
 
-- **Widget gọn:** viewport `360×360`; `.island-compact` `scrollHeight=clientHeight=346`; footer `bottom=342 < 360` → không cắt. Có chip "Dữ liệu minh hoạ" (nguồn), "Đăng nhập UTH"/"Bảng điều khiển". `dudu.notified.v1 = null` trên profile mới (không còn notification demo).
-- **Widget chi tiết:** bấm mở rộng → viewport `480×480`; `.island-detail` `scrollHeight=clientHeight=466`; `.island-detail-grid` 199; footer bottom 462/480 → đủ 4 KPI, 3 việc, radar, nhịp tuần, không cắt.
-- **Vị trí:** `island-window.json` = `{x:500, centerY:480}` → cửa sổ `500,300,360×360` (đúng x, centerY). File anchor của root `{x:884, centerY:268}` (do kéo tay) vẫn còn sau test; `defaultIslandAnchor` = sát trái (x=24)+giữa dọc.
-- **Dashboard:** bấm "Bảng điều khiển" → `dudu://app/index.html#/overview` (title "Tổng quan · DuDu x UTH", hero "Tối vui vẻ, Tú 👋"); island chuyển `is-compact`/ẩn; bấm "Ghi 25 phút" → island nhận `storage` event, `studyLog` hôm nay 275 phút; đóng dashboard → chỉ còn `dudu://app/island.html`, island hiện lại (`hasFocus=true`).
-- **Login/logout (build 21:06, luồng không đổi ở bản chốt):** bấm "Đăng nhập UTH" → cửa sổ `https://courses.ut.edu.vn/login/index.php` (title "Đăng nhập vào trang…"); đóng → `cancelled`, island restore, không kẹt "Đang xử lý…"; `dudu.uth.logout()` → `{ok:true}`, `dudu.uth.check()` → `{loggedIn:false}`.
-- **CSP:** reload island/dashboard sau khi thêm meta → console không còn "Electron Security Warning (Insecure Content-Security-Policy)".
+## 3. P2 đã sửa & xác nhận trong đợt review
 
-## 5. Hạn chế đã biết (không tính là lỗi; README đã ghi rõ)
+| Lỗi P2 | Sửa & xác nhận |
+| --- | --- |
+| Tonight: block bị cắt `… làm trước một phần` nhưng `deferred` rỗng, message/UI "Vừa đủ…/Không có việc nào bị dời" (1 việc 50′, 30′ rảnh). | `studyPlan.ts` thêm deferred `… — phần còn lại`; repro: 30′ → block 25′ + deferred 25′ + message "Có khoảng 50 phút… chỉ có 30 phút"; test v2 + e2e pass. |
+| Settings save-fail (safeStorage không khả dụng/ghi lỗi) vẫn toast "Tài khoản đã được lưu mã hoá…". | `main.ts:523-541` trả `saved:false` + cảnh báo; `Settings.tsx:117-124` chỉ báo lưu khi `saved && info.hasSaved`, ngược lại "Chưa lưu được mật khẩu…". |
+| `coursesUpdated` tính cả môn báo cáo rỗng; `gradesAt` cập nhật sai. | `storage.ts:329-340`: `updatedCount = coursesOk − coursesEmpty`; `gradesAt` theo updatedCount; `Settings` thêm `emptyCourseCount`; repro: 2 môn, 1 rỗng → `partial=true, coursesUpdated=1/2, failed=0`. |
+| Undo snapshot 7s đè mất sync/edit mới. | `IslandApp.tsx:368-437` undo giờ chỉ áp ngược `handled/snoozed/task.completed` trên snapshot hiện tại (`AttentionUndo`), không `replaceSnapshot` snapshot cũ. |
+| `syncDiff` điểm giảm vẫn ghi "đổi từ 6.5 **lên** 5.5". | `syncDiff.ts:108-114` `direction = current > before ? 'lên' : 'xuống'`. |
+| Calendar fail chỉ carry `dueAt` nhưng status `not-graded` → CourseDetail "Chưa diễn ra". | `storage.ts:257-274` khi carry `old.dueAt` + status `not-graded` → set `upcoming`; test. |
+| Island `needsLogin` không reset khi dashboard sync/login thành công → vẫn "Đăng nhập UTH". | `IslandApp.tsx:125-134` `replaceSnapshot` tự clear khi snapshot `uth` có `syncedAt` mới. |
+| `App.handleLogin` gọi `handleSync` closure cũ (`syncing=true`) → bỏ sync sau login. | `App.tsx:117-147` dùng `syncingRef`; Settings disable login khi syncing. |
+| Auto-sync sau "Khôi phục dữ liệu mẫu" ghi đè lại dữ liệu thật. | `DEMO_PIN_KEY` (`dudu.demoPinned.v1`) set ở Settings reset + ErrorBoundary reset; autoSync skip khi demo+pinned; clear khi sync thủ công thành công; copy nói rõ "tạm dừng cho tới khi bạn bấm Đồng bộ UTH". |
+| PRIVACY.md vẫn v1 ("Không đọc/lưu mật khẩu", "không mã hoá") trái v2. | `PRIVACY.md` đã viết lại cho v2 (DPAPI, logout-trước, rủi ro, xoá). |
+| Limit 50 action events / cửa sổ 1 ngày. | Đã gộp ở P1-1 (phân trang 12×50, −120/+180 ngày). |
+| Version lệch (`preload`/`package-app` 0.1.0 vs `package.json` 0.2.0). | `preload.ts` 0.2.0; `package-app.mjs` đọc `packageJson.version`. |
+| `App`/autoSync/Island syncNow need-login message bị thay bằng câu chung; Settings save lỗi. | App `notify(response.message,true)`; autoSync notice dùng `response.message`; Island `syncNow` dùng `response.message || fallback` (P2-2, đã sửa 01:24). |
 
-- **Tín chỉ ước tính:** UTH/Moodle không trả tín chỉ trong báo cáo điểm → mỗi môn tạm 1 tín chỉ (`creditsEstimated=true`); GPA/Planner là bình quân tạm tính; có nhãn "ước tính" (Dashboard, Courses, CourseDetail, Island) nhưng chưa có UI sửa tín chỉ.
-- **Hồ sơ hiển thị chưa đọc từ UTH:** `profile.name/initials/bio/creditsGoal` vẫn từ snapshot demo (mặc định "Lê Thanh Tú", 24 tín chỉ) hoặc JSON nhập; chưa có UI sửa hồ sơ — người dùng tài khoản khác cần sửa JSON. `term/termLabel/university` có cập nhật từ UTH.
-- **Chưa xác nhận live với tài khoản UTH thật:** repo chưa có lần sync thành công thật; parser kiểm thử bằng fixture Moodle (kể cả fixture `<br>`/`<div>` + linkedom). Nếu UTH đổi HTML, app có cảnh báo thay vì ghi đè rỗng (`isUsableUthCourses`).
-- **GPA thang 4 / Sức khoẻ học kỳ** là công thức tham khảo nội bộ, không phải quy chế UTH.
-- **Nhắc deadline** chỉ khi app đang chạy & dữ liệu `source==='uth'`; có thể bị Windows Focus Assist che; tối đa 3 việc/lượt, không lặp trong 12 h.
-- **Chưa có E2E Electron:** `npm run test:e2e` chỉ chạy bundle web dashboard (37 assertion) trong Chrome headless; không tự động test BrowserWindow/IPC/login.
-- **Đóng widget (Alt+F4) khi không có dashboard** → `window-all-closed` → app thoát (không nằm lại tray); muốn chạy nền thì thu gọn chứ đừng đóng. Đây là hành vi hiện tại, chưa có yêu cầu khác.
-- **Một thông báo lỗi nhỏ:** nếu Moodle trả HTTP 200 nhưng body không phải JSON (WAF/HTML lạ), `moodleAjax` vẫn báo "…phiên đăng nhập có thể đã hết hạn" (`uth.ts:106-111`) — chỉ là thông điệp, chưa gặp thực tế; ưu tiên thấp.
+## 4. P2 phát hiện ở mốc 01:23 → đã được root sửa & re-check (P2 còn lại = 0)
+
+> Sau khi tôi chốt báo cáo lần đầu (01:23), root đã sửa nốt 3 P2 dưới đây. Tôi đọc lại code + test mới, chạy lại `tsc`/`vitest`/`build`/`e2e` lúc 01:26–01:27 và repro lại merge 2 lần — xác nhận đã hết. **P2 còn tồn tại: 0.**
+
+### P2-1. Re-merge cùng payload làm mất `sync.changes`; autoSync không set `busy` → nút tay bị bỏ qua im lặng
+- **Trước:** `m1 = mergeUthPayload(prev, payload)` → `sync.changes = ['grade-changed']`; `m2 = mergeUthPayload(m1, payload)` → `changes = []` (dữ liệu còn lại giống hệt). Island autoSync + sync tay ở dashboard có thể cùng nhận một payload từ `syncInFlight` rồi merge 2 lần → "Có gì mới" mất. AutoSync đặt `busyRef` nhưng không `setBusy` → nút widget vẫn enabled nhưng bấm bị return im lặng.
+- **Đã sửa:** `src/lib/storage.ts:355-362` — nếu `buildSyncChanges` lần 2 rỗng **và** `previous.sync?.at === candidate.sync.at` **và** `previous.sync.changes?.length` → giữ `previous.sync.changes`; `src/island/IslandApp.tsx:231-232,257-259` autoSync `setBusy(true)`/`finally setBusy(false)`; test mới `tests/v2.test.ts:265` "merge cùng một payload lần hai vẫn giữ 'Có gì mới' của lần đầu".
+- **Re-check:** repro `m1 changes=['grade-changed']` → `m2 changes=['grade-changed']` (trước sửa `[]`); `v2.test.ts` 20 test, tổng 89/89 pass; code autoSync setBusy đã đọc lại.
+
+### P2-2. Widget: `syncNow` khi need-login dùng câu chung, bỏ `response.message`
+- **Trước:** `IslandApp.tsx:182-185` luôn `setNotice('Phiên UTH đã hết hạn — bấm Đăng nhập UTH nhé.')` → mất lý do cụ thể khi auto-login saved account thất bại.
+- **Đã sửa:** `src/island/IslandApp.tsx:182-185` → `setNotice({ text: response.message || 'Phiên UTH đã hết hạn — bấm Đăng nhập UTH nhé.' })`; đọc lại code xác nhận.
+
+### P2-3. AutoSync ở trạng thái demo + credential cũ sai vẫn thử login lại mỗi 10 phút
+- **Trước:** `IslandApp.tsx:241` chỉ `flagNeedsLogin(true)` khi `snapshotRef.current.source === 'uth'` → snapshot `demo` (không pin) + `uth-account.bin` cũ/sai: auto-sync 10 phút/lần vẫn POST login fail, không set needsLogin → lần sau thử tiếp.
+- **Đã sửa:** `src/types.ts:173` thêm `DesktopSyncResult.autoLoginFailed?: boolean`; `electron/main.ts:441-447` set `autoLoginFailed: true` khi auto-login bằng tài khoản đã lưu thất bại; `src/island/IslandApp.tsx:242-254` flag `needsLogin` + notice **một lần** khi `source === 'uth' || response.autoLoginFailed`; demo không có tài khoản lưu vẫn im lặng; `autoSync` guard `needsLoginRef` (`:227`) nên lần sau không thử nữa.
+- **Re-check:** đọc code types/main/IslandApp; luồng demo + `autoLoginFailed` giờ dừng sau lần đầu. (Không login live theo ràng buộc.)
+
+### Ghi chú docs (đã xử lý)
+- README/ARCHITECTURE đã được docs-writer cập nhật **89 test (v2 20), 0 P2 còn lại**; các ghi chú cũ về `appVersion 0.1.0`, `island.html color-scheme: dark`, thư mục `release/` v1 cũ và "QA_REPORT bản v1" đã được root/docs xử lý. `release/` chỉ còn bản 0.2.0 lúc 01:28 23/12/2026.
+- Các "tồn dư v2" đã được docs ghi nhận (không tính lỗi): `greetingFor` dùng giờ máy; `make-icons.py` đường dẫn cũ; `styles.css` token v1 bị `v2.css` đè; `docs/design/...`; `dudu-wordmark.svg` chưa dùng trong UI.
+
+## 5. Đã kiểm tra — không phát hiện lỗi
+
+- **Merge tin cậy:** môn `coursesFailed` → giữ course cũ; báo cáo rỗng bất thường → giữ course cũ + `preservedEmpty` → partial; `calendarOk=false` → giữ `dueAt`/`url` + task cũ; `calendarOk=true` thiếu event/dueAt → carry dueAt/task (last-known-good); `creditsEstimated=false` được giữ; task `manual-*` + `completed` của `uth-event-*` trùng id được giữ; `studyLog` demo bị reset lần sync thật đầu, các lần sau giữ; `sync` metadata (`partial`, `gradesAt`, `calendarAt`, `calendarOk`, `coursesTotal/Updated/Failed`, `changes`) tính đúng; re-merge cùng payload giữ `changes` (P2-1 đã sửa); prune `attention.handled/snoozed` theo `validIds` (ignoreDismissals); `isSnapshot` validate `sync` + `attention` + ngày + optional fields. Đã đối chiếu 13 test `storage.test.ts` + 20 test `v2.test.ts`.
+- **syncDiff:** không báo lần đầu demo→UTH; `grade-added/changed` (đúng chiều lên/xuống), `deadline-moved/added/removed`, `course-added/removed`, task changes; bỏ deadline cho assessment graded / task represented; dedupe id; sort + tối đa 12. Đã kiểm tra chéo repro P1-1/P1-5 (sau sửa: `deadline-removed` không còn ảo, chỉ còn `grade-added`/`grade-changed`).
+- **Analytics/priority:** bucket future ≤24h → ≤72h → overdue/no-due → low-score → far; 3 việc quá hạn không chiếm suất việc còn 2 giờ (test); `getLowAssessments` weight>0 & low attention 1/môn weight>0; `handled/snoozed` lọc đúng; `CalendarPage` dùng `ignoreDismissals:true` nên "Hoãn 1h" vẫn hiện trong Lịch (đúng toast); reminder lọc "fresh" 12h **trước** khi slice 3; reminder chỉ source `uth`.
+- **Island quick actions:** `Xong` → `handled` (+ `completed` cho task), `Hoãn 1h` → `snoozed` + hết hạn sau 60′; `undo` delta (P2 đã sửa); `openItem` dùng `dudu.open-external` (chỉ `https://courses.ut.edu.vn/...`) hoặc route nội bộ; `nextAction`/`restAttention`/`lows` nhất quán; `needsLogin` clear khi snapshot mới; autoSync skip pinned demo/needsLogin; `DEMO_PIN_KEY` xoá khi sync thủ công thành công; `Settings`/`ErrorBoundary` reset đặt pin.
+- **Tonight/studyPlan:** clamps 15–600′; buffer ~17% (5–20′); ưu tiên 24h → low-score → 24–72h → overdue/no-due → far; partial block + phần còn lại vào `deferred`; dismissed/completed bị loại; 0 việc → message nghỉ + không block rỗng; low-score title/summary đúng; link course/grade/calendar/external đúng. (Không còn lỗi P1/P2 đã biết ngoài ghi chú `now` stale đã ghi docs.)
+- **Settings/account/credits:** password state không log/không vào snapshot; `remember=false` → `clearUthAccount`; save fail → `saved:false`, toast đúng; `credits` 0–20 → `creditsEstimated=false`, merge giữ; `creditsGoal` 1–200; `logout` xoá account + partition; account hint username.
+- **Auth/DPAPI (theo code, không login/không đọc file):** `safeStorage.isAsyncEncryptionAvailable/encryptStringAsync/decryptStringAsync`; file `userData/uth-account.bin` mã hoá, mode `0600`; không log/không vào snapshot/JSON; `shouldReEncrypt` re-write; `loginWithCredentials` logout trước, `logintoken`, POST đúng origin UTH, xử lý `response.url` rỗng bằng body, xác nhận `checkUthAuth`; `syncWithAutoLogin` chỉ thử khi `need-login` & có saved; `dudu:open-external` chỉ UTH; IPC whitelist; contextIsolation/sandbox/nodeIntegration false; login window không preload; CSP; `dudu://app` path guard.
+- **Dashboard:** nhãn "Điểm TB tạm tính", coverage `x/y môn có điểm`, "tín chỉ ước tính", partial banner + "Có gì mới" (4 + link), external links mở đúng qua `_blank`→`shell.openExternal`, footer mốc `Điểm cập nhật … · Lịch …`, health copy; nhãn `creditsEstimated` ở Courses/CourseDetail/Island; sửa tín chỉ trong Settings có hiệu lực & được giữ sau sync.
 
 ## 6. Giới hạn kiểm chứng
 
-- Không có tài khoản UTH thật → không kiểm chứng được payload sync thật (điểm/trọng số/lịch, HTML thực của bảng điểm, `inprogress`); chỉ kiểm tra login page, `need-login`, logout, parser fixture, linkedom, logic thuần.
-- Chưa chạy `npm run package:win` (đóng gói portable/asar/icon/Windows toast) — chỉ đọc `scripts/package-app.mjs` & cấu hình; chưa xác nhận toast hiển thị trên Windows (Focus Assist/quyền thông báo).
-- Chưa mô phỏng được **kéo chuột thật** trong harness: `SetWindowPos` không phát `moved` nên không tự kiểm chứng chiều ghi anchor; đã xác nhận **chiều đọc** `island-window.json` (500/480 → 500,300), file anchor do root kéo tay `{884,268}` tồn tại, và code `moved → saveIslandAnchor`. Root xác nhận đã kéo thử.
-- Chưa test multi-monitor / DPI khác / tray click / notification click / global shortcut thật (Alt+Shift+D bị instance root chiếm trong lúc test → chỉ thấy nhánh cảnh báo).
-- E2E chỉ web; không có E2E Electron (README đã ghi).
-- Line number theo mốc code ~21:33; repo chưa commit (mọi file untracked) nên line có thể xê dịch nếu sửa tiếp.
+- **Không đăng nhập UTH / không đọc `uth-account.bin` / không secret** theo yêu cầu task → không thể xác nhận live: POST login thật, lưu/giải mã DPAPI trên máy, auto-login thành công, HTML UTH thật, `inprogress` thật. Các phần này xác nhận bằng code + unit test + docs; root ghi nhận UTH trả 403 tạm thời khi test app thật (rate limit), không phải lỗi logic.
+- **Không chạy/điều khiển Electron thật** trong đợt này (app đang mở có thể là của root); E2E chỉ trên bundle web + preview widget (49 assertion). Tray/kéo widget/DPAPI/notification/form login/auto-sync chưa có E2E tự động (docs đã ghi).
+- Không chạy `npm run package:win`; chỉ đọc `package-app.mjs`/docs. Chưa kiểm tra bản portable/asar/icon/Windows toast/DPAPI trên bản đóng gói.
+- Không kiểm tra đa màn hình/DPI khác, macOS/Linux, nhiều tài khoản/học kỳ.
+- Một số hành vi là đánh đổi có chủ đích & đã ghi docs (không tính lỗi): task UTH last-known-good (event bị xoá thật vẫn giữ); `partial` merge có thể khác `status` main; `coursesEmpty` không lưu trong `SnapshotSync`; `calendarOk` mặc định true khi payload không có report; `now` Tonight chỉ refresh khi snapshot/available đổi; form login luôn logout phiên cũ.
+- Line number theo mốc code ~01:25; repo chưa commit (untracked) nên có thể xê dịch.
 
-## 7. Lệnh đã chạy (tóm tắt)
+## 7. Lịch sử v1 (tóm tắt — đã thay bằng v2)
+
+- 22/12/2026, v1 Electron widget vuông: 69 test/37 assertion. Đã phát hiện & root sửa: notification demo; overdue→missing; event `open`; `currentScore` fully-graded; widget đè dashboard/login; `isSnapshot` ngày; HTTP status/timeout; health 0; second-instance/minimized; shortcut; login resolver race; merge task/studyLog; tab Đã xong; reset confirm; CSP; tsconfig electron; CI/README; `linesOf` block/BR; HKII; Planner; low weight-0; ring; README 67→69; toast. Toàn bộ đã xác nhận lại trong v1 và vẫn còn trong v2 (trừ các thay đổi v2 nêu trên).
+
+## 8. Lệnh & repro đã chạy (tóm tắt)
 
 ```powershell
-# trong repo
-npx tsc --noEmit            # exit 0
-npx vitest run              # 3 files, 69/69 pass
-npm run build               # exit 0 — vite build dashboard+island, esbuild main+preload
-npm run test:e2e            # 37 assertion pass
+npx tsc --noEmit     # 0 lỗi
+npx vitest run       # 89/89 pass — analytics 27, storage 13, uthParser 29, v2 20
+npm run build        # OK — vite dashboard/island + esbuild main/preload
+npm run test:e2e     # 49 assertion pass, 0 page error
 
-# kiểm tra hàm thuần (bundle esbuild, node)
-# - cleanCourseTitle: HKI2627/HKII2627/HK12627 → term+label đúng; Giải tích 2 → không term
-# - parseGradeReport(linkedom fixture) → rows TEST 1/ĐIỂM DANH + total Tổng khóa học, 9.8/98%
-# - enrich open event → dueAt undefined, status not-graded; close event → dueAt + upcoming
-# - overdue chưa điểm → status upcoming, course good, attention deadline "Quá hạn chưa có điểm", health 92
-# - isSnapshot(syncedAt/dueAt='not-a-date') → false
-# - lows weight 0 → 1 = records
-
-# Electron thật (instance riêng, --user-data-dir temp + --remote-debugging-port=9333, CDP qua Playwright)
-# - 360×360 / 480×480, scrollHeight == clientHeight; anchor 500/480 → 500,300
-# - mở dashboard → island is-compact; storage event; đóng → restore; login page + logout
+# bundle esbuild (node) — repro đã chạy:
+#  P1-1: previous UTH có dueAt quá hạn 3 ngày + task uth-event-old; payload calendarOk=true thiếu event
+#        → sau sửa: dueAt giữ, task giữ, changes không còn deadline-removed; trước sửa: mất dueAt/task + deadline-removed
+#  P1-2: mdt + {weight:0,score:2} → trước: attention low-zero-low, mất low-mdt-a1; sau: low-mdt-a1
+#  P1-5: quiz graded 9.0 + close event −2h → trước: task uth-event-12 "Quá hạn", changes added+removed;
+#        sau: assessment dueAt giữ, tasks=[], attention=[], changes=[grade-added]
+#  Tonight: 1 task 50′ + 30′ → block 25′ + deferred 25′ + message "Có khoảng 50 phút…"
+#  empty report: 2 môn, 1 rỗng → partial=true, coursesUpdated=1/2, failed=0, course cũ giữ 4 assessments
+#  merge 2 lần cùng payload: trước sửa m2=[]; sau sửa m1=['grade-changed'] → m2=['grade-changed'] (đã xác nhận)
 ```
 
-*Báo cáo này chỉ ghi `docs/QA_REPORT.md`; không sửa file nào khác trong repo.*
+*Báo cáo này chỉ ghi `docs/QA_REPORT.md`; không sửa file nào khác, không commit/push.*

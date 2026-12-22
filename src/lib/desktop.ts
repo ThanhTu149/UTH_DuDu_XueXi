@@ -12,10 +12,13 @@ export interface DesktopBridge {
   uth: {
     sync(): Promise<DesktopSyncResult>;
     login(): Promise<DesktopLoginResult>;
+    loginWithPassword(payload: { username: string; password: string; remember?: boolean }): Promise<DesktopLoginResult>;
+    account(): Promise<{ hasSaved: boolean; username: string | null }>;
     check(): Promise<{ loggedIn: boolean }>;
     logout(): Promise<{ ok: boolean; message: string }>;
   };
   notify(payload: { title: string; body: string }): Promise<void>;
+  openExternal(url: string): Promise<boolean>;
   onCommand(callback: (command: string) => void): () => void;
 }
 
@@ -40,7 +43,7 @@ export async function requestUthSync(): Promise<DesktopSyncResult> {
       ok: false,
       status: 'not-desktop',
       message:
-        'Bản web đang mở chỉ là bản xem thử. Mở ứng dụng desktop DuDu x UTH (npm start) để đồng bộ dữ liệu thật từ courses.ut.edu.vn.',
+        'Bản web đang mở chỉ là bản xem thử. Mở ứng dụng desktop DuDu × UTH (npm start) để đồng bộ dữ liệu thật từ courses.ut.edu.vn.',
     };
   }
   try {
@@ -60,7 +63,7 @@ export async function requestUthLogin(): Promise<DesktopLoginResult> {
     return {
       ok: false,
       status: 'not-desktop',
-      message: 'Đăng nhập UTH chỉ có trong ứng dụng desktop DuDu x UTH.',
+      message: 'Đăng nhập UTH chỉ có trong ứng dụng desktop DuDu × UTH.',
     };
   }
   try {

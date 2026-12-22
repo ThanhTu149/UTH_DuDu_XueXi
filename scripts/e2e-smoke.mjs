@@ -66,15 +66,25 @@ try {
   ok((await page.locator('.radar-row').count()) === 2, 'Radar điểm số có đúng 2 đầu điểm dưới ngưỡng');
 
   console.log('02 · Ghi phiên học & lưu localStorage');
-  const before = await page.locator('.rhythm-total').innerText();
-  ok(before.includes('6 giờ 40'), 'tổng tuần ban đầu là 6 giờ 40');
+  const minutesFromLabel = (label) => {
+    const match = label.match(/(\d+)\s*giờ(?:\s*(\d+))?/);
+    return Number(match?.[1] ?? 0) * 60 + Number(match?.[2] ?? 0);
+  };
+  const initialTotalText = await page.locator('.rhythm-total').innerText();
+  const initialWeekMinutes = minutesFromLabel(initialTotalText);
+  ok(initialWeekMinutes > 0, `tổng tuần ban đầu đọc được (${initialWeekMinutes} phút, không phụ thuộc thứ trong tuần)`);
   await page.locator('.rhythm-log').click();
   await page.waitForTimeout(300);
-  ok((await page.locator('.rhythm-total').innerText()).includes('7 giờ 05'), 'ghi 25 phút → 7 giờ 05');
+  const afterLogText = await page.locator('.rhythm-total').innerText();
+  ok(minutesFromLabel(afterLogText) === initialWeekMinutes + 25, 'ghi 25 phút → tổng tuần tăng đúng 25 phút');
   const afterLog = await snapshotFromStorage();
-  ok(afterLog?.studyLog?.some((d) => d.minutes === 275 && d.date.endsWith('-12-22')), 'nhật ký học được lưu vào snapshot');
+  const todayKey = await page.evaluate(() => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  });
+  ok(afterLog?.studyLog?.some((d) => d.minutes === 275 && d.date === todayKey), 'nhật ký học được lưu vào snapshot');
   await page.reload({ waitUntil: 'networkidle' });
-  ok((await page.locator('.rhythm-total').innerText()).includes('7 giờ 05'), 'tổng tuần vẫn giữ sau reload');
+  ok((await page.locator('.rhythm-total').innerText()) === afterLogText, 'tổng tuần vẫn giữ sau reload');
 
   console.log('03 · Môn học & chi tiết môn');
   await go('#/courses');
@@ -150,12 +160,50 @@ try {
   ok(afterReset?.settings?.targetGpa === 8.2 && afterReset?.studyLog?.length === 3, 'Khôi phục dữ liệu mẫu reset studyLog & mục tiêu');
   ok((await page.evaluate(() => localStorage.getItem('dudu.planner.v1'))) === null, 'Khôi phục dữ liệu mẫu xoá kịch bản GPA đã lưu');
   await go('#/overview');
-  ok((await page.locator('.rhythm-total').innerText()).includes('6 giờ 40'), 'dữ liệu mẫu quay lại ban đầu');
+  ok((await page.locator('.rhythm-total').innerText()) === initialTotalText, 'dữ liệu mẫu quay lại ban đầu');
 
   console.log('09 · Modal đồng bộ trong bản web');
   await page.locator('.topbar-sync').click();
   await page.waitForTimeout(250);
-  ok((await page.locator('.modal-card').innerText()).includes('DuDu x UTH'), 'bấm Đồng bộ UTH ở bản web mở hướng dẫn dùng app desktop');
+  ok((await page.locator('.modal-card').innerText()).includes('DuDu × UTH'), 'bấm Đồng bộ UTH ở bản web mở hướng dẫn dùng app desktop');
+
+  console.log('10 · Widget: ưu tiên việc còn cứu được + Hoãn / Xong / Hoàn tác');
+  const island = await context.newPage();
+  const islandErrors = [];
+  island.on('pageerror', (error) => islandErrors.push(error.message));
+  await island.goto(new URL('island.html', base).href, { waitUntil: 'networkidle' });
+  await island.waitForTimeout(400);
+  ok((await island.locator('.island-next-title').innerText()) === 'Nộp bài tập nhóm', 'widget đưa việc còn 2 giờ lên thẻ việc tiếp theo');
+  await island.getByRole('button', { name: /Hoãn 1h/ }).click();
+  await island.waitForTimeout(250);
+  ok((await island.locator('.island-next-title').innerText()) !== 'Nộp bài tập nhóm', 'Hoãn 1h ẩn việc khỏi thẻ tiếp theo');
+  ok(await island.getByRole('button', { name: 'Hoàn tác' }).isVisible(), 'Hoãn hiện nút Hoàn tác');
+  await island.getByRole('button', { name: 'Hoàn tác' }).click();
+  await island.waitForTimeout(250);
+  ok((await island.locator('.island-next-title').innerText()) === 'Nộp bài tập nhóm', 'Hoàn tác trả việc về thẻ tiếp theo');
+  await island.getByRole('button', { name: /Xong/ }).click();
+  await island.waitForTimeout(250);
+  const afterDone = await snapshotFromStorage();
+  ok(Object.keys(afterDone?.attention?.handled ?? {}).length === 1, 'Xong lưu trạng thái đã xử lý vào snapshot');
+  ok((await island.locator('.island-next-title').innerText()) !== 'Nộp bài tập nhóm', 'việc đã xử lý không còn ở thẻ tiếp theo');
+  ok(islandErrors.length === 0, `widget không có lỗi runtime (${islandErrors.length})`);
+  await island.getByRole('button', { name: 'Hoàn tác' }).click();
+  await island.waitForTimeout(250);
+  ok((await island.locator('.island-next-title').innerText()) === 'Nộp bài tập nhóm', 'Hoàn tác sau Xong khôi phục trạng thái cho các màn khác');
+  await island.close();
+
+  console.log('11 · Tối nay học gì?');
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(200);
+  await go('#/tonight');
+  await page.waitForTimeout(450);
+  const tonightText = await page.locator('.tonight-plan').innerText();
+  ok(tonightText.includes('Nộp bài tập nhóm') && tonightText.includes('Ôn lại Giữa kỳ 1'), 'kế hoạch chọn việc gấp + điểm yếu');
+  ok(tonightText.includes('50 phút') && tonightText.includes('25 phút') && tonightText.includes('15 phút'), 'gợi ý 50 + 25 + 15 phút cho 90 phút rảnh');
+  await page.getByRole('button', { name: '30 phút', exact: true }).click();
+  await page.waitForTimeout(300);
+  ok((await page.locator('.tonight-total-chip').innerText()).includes('25 phút'), '30 phút rảnh: không nhồi quá, chỉ nhận 25 phút tập trung');
+  ok((await page.locator('.tonight-block-main h3').first().innerText()).includes('làm trước một phần'), 'việc dài hơn quỹ thời gian ghi rõ làm trước một phần');
 
   ok(pageErrors.length === 0, `không có lỗi runtime (${pageErrors.length})`);
   console.log(`\n✓ E2E smoke passed (${checks} assertions)`);

@@ -1,52 +1,55 @@
-# Kiến trúc — DuDu x UTH
+# Kiến trúc — DuDu × UTH (v2)
 
-> Tài liệu kỹ thuật cho dev: ứng dụng desktop gồm những tiến trình nào, widget vuông được đặt/kéo/nhớ vị trí thế nào, dữ liệu đi đâu, công thức tính điểm nằm ở đâu và vì sao chọn như vậy. Đối chiếu với mã nguồn v0.1.0 (tháng 12/2026) — React 19 + Vite + TypeScript + Electron.
+> Tài liệu kỹ thuật cho dev: v2 thêm gì so với v1, dữ liệu đi đâu, widget vuông được đặt/kéo/nhớ vị trí thế nào, đồng bộ tin cậy hoạt động ra sao, tài khoản UTH được lưu mã hoá thế nào và “Tối nay học gì?” được lập kế hoạch ra sao. Đối chiếu mã nguồn **v0.2.0** (tháng 12/2026) — React 19 + Vite + TypeScript + Electron 45.
 
 - [1. Tổng quan](#1-tổng-quan)
 - [2. Tiến trình, cửa sổ & vị trí widget](#2-tiến-trình-cửa-sổ--vị-trí-widget)
 - [3. `dudu://app`, preload, IPC & cô lập](#3-duduapp-preload-ipc--cô-lập)
-- [4. Mô hình dữ liệu](#4-mô-hình-dữ-liệu)
-- [5. Lưu trữ & đồng bộ trạng thái](#5-lưu-trữ--đồng-bộ-trạng-thái)
-- [6. Widget vuông (renderer)](#6-widget-vuông-renderer)
-- [7. Dashboard](#7-dashboard)
-- [8. Logic học vụ (analytics)](#8-logic-học-vụ-analytics)
-- [9. Đăng nhập & đồng bộ UTH (main process)](#9-đăng-nhập--đồng-bộ-uth-main-process)
-- [10. Parser UTH](#10-parser-uth)
-- [11. Nhắc deadline & thông báo](#11-nhắc-deadline--thông-báo)
-- [12. Build, kiểm thử & CI](#12-build-kiểm-thử--ci)
-- [13. Quyết định thiết kế & đánh đổi](#13-quyết-định-thiết-kế--đánh-đổi)
-- [14. Giới hạn kỹ thuật & nợ kỹ thuật](#14-giới-hạn-kỹ-thuật--nợ-kỹ-thuật)
-- [15. Bản đồ mã nguồn](#15-bản-đồ-mã-nguồn)
+- [4. Mô hình dữ liệu v2](#4-mô-hình-dữ-liệu-v2)
+- [5. Lưu trữ, validate & gộp đồng bộ tin cậy](#5-lưu-trữ-validate--gộp-đồng-bộ-tin-cậy)
+- [6. Tài khoản UTH, DPAPI & tự đăng nhập](#6-tài-khoản-uth-dpapi--tự-đăng-nhập)
+- [7. Widget vuông v2](#7-widget-vuông-v2)
+- [8. Dashboard v2 & Cài đặt](#8-dashboard-v2--cài-đặt)
+- [9. Ưu tiên, dismissals & nhắc deadline](#9-ưu-tiên-dismissals--nhắc-deadline)
+- [10. “Tối nay học gì?” — Tonight planner](#10-tối-nay-học-gì--tonight-planner)
+- [11. “Có gì mới trên UTH?” — syncDiff](#11-có-gì-mới-trên-uth--syncdiff)
+- [12. Analytics & công thức](#12-analytics--công-thức)
+- [13. Parser UTH](#13-parser-uth)
+- [14. Build, kiểm thử & CI](#14-build-kiểm-thử--ci)
+- [15. Quyết định thiết kế & đánh đổi](#15-quyết-định-thiết-kế--đánh-đổi)
+- [16. Giới hạn kỹ thuật & nợ kỹ thuật](#16-giới-hạn-kỹ-thuật--nợ-kỹ-thuật)
+- [17. Bản đồ mã nguồn](#17-bản-đồ-mã-nguồn)
 
 ## 1. Tổng quan
 
-**DuDu x UTH** là ứng dụng desktop **Electron** (Windows x64 là nền tảng đóng gói) với hai giao diện dùng chung một kho dữ liệu:
+**DuDu × UTH** là ứng dụng desktop **Electron** (Windows x64 là nền tảng đóng gói) gồm hai giao diện dùng chung một kho dữ liệu:
 
-1. **Widget vuông** — cửa sổ nổi, không khung, trong suốt, luôn trên cùng: **gọn 360 × 360** ↔ **chi tiết 480 × 480**. Đây là **UI chính**, xuất hiện ngay khi mở app, neo sát trái màn hình, kéo được bằng header và nhớ vị trí.
-2. **Dashboard** — cửa sổ đầy đủ 1440 × 960 (tối thiểu 1020 × 700), mở từ widget/tray, gồm 7 màn hình như một web app.
+1. **Widget vuông** — cửa sổ nổi, không khung, trong suốt, luôn trên cùng: **gọn 360 × 360** ↔ **chi tiết 480 × 480**; mặc định sát trái màn hình, kéo được bằng header, nhớ vị trí. Đây là **UI chính**.
+2. **Dashboard** — cửa sổ đầy đủ 1440 × 960 (tối thiểu 1020 × 700), mở từ widget/tray, gồm 8 màn hình (thêm **Tối nay học gì**).
 
-Không có backend, không có tài khoản riêng, không có cơ sở dữ liệu máy chủ.
+V2 giữ nguyên khung Electron/vị trí/widget của v1 và bổ sung: **nhận diện mới** (nền giấy `#F6F4ED`, xanh rừng `#123D32`/`#07594B`, CTA lime `#DDF0AF`, mint `#E4F3E8`; brand **DuDu × UTH**; sidebar “Góc học tập”; lời chào “Tối rồi, Tú ơi!” / “Khuya rồi”), **quick actions + Hoàn tác** trên widget, **Tối nay học gì?**, **“Có gì mới trên UTH?”**, **đồng bộ tin cậy theo từng nguồn**, **tín chỉ sửa được**, **lưu tài khoản UTH mã hoá DPAPI + tự đăng nhập + tự đồng bộ nền 10 phút**, và bỏ vòng sức khoẻ khỏi widget.
 
-> **Tên gọi trong mã nguồn:** widget vẫn được gọi là `island` (thư mục `src/island/`, `IslandApp.tsx`, `island.css`, `island.html`, `islandWin`, kênh IPC `dudu:island:*`, nhóm `window.dudu.island`) vì đây là tên lịch sử từ phương án pill “Dynamic Island” cũ (frame 05–06, chỉ còn để tham khảo). Giao diện hiện tại là **widget vuông**.
+> **Tên gọi trong mã nguồn:** widget vẫn được gọi là `island` (`src/island/`, `IslandApp.tsx`, `island.css`, `island.html`, `islandWin`, `dudu:island:*`, `window.dudu.island`) vì là tên lịch sử từ phương án pill “Dynamic Island” v1 (chỉ còn trong `docs/design/figma/05–06` và `DESIGN_NOTES.md` để tham khảo). Giao diện v2 là **widget vuông**.
 
 | Tầng | Công nghệ | Vai trò |
 | --- | --- | --- |
-| Vỏ desktop | Electron 45 (main + preload + renderer), esbuild | Cửa sổ, tray, phím tắt, protocol, IPC, phiên UTH |
-| Giao diện | React 19 + TypeScript strict + CSS thuần (design tokens) | Widget vuông, dashboard 7 màn hình, modal, command palette |
+| Vỏ desktop | Electron 45 (main + preload + renderer), esbuild | Cửa sổ, tray, phím tắt, protocol, IPC, phiên UTH, DPAPI, auto-sync |
+| Giao diện | React 19 + TypeScript strict + CSS thuần | Widget vuông, dashboard 8 màn hình, modal, command palette |
+| Theme v2 | `src/v2.css` (đè lên `src/styles.css`) + `src/island/island.css` viết lại | Nền giấy, xanh rừng, CTA lime, hero, Tonight, Settings |
 | Build | Vite (`base: './'`, 2 HTML input) + esbuild | `dist/` (dashboard + widget), `dist-electron/` (main + preload CJS) |
-| Logic thuần | TypeScript trong `src/lib/` | analytics, date, routes, storage, parser, desktop bridge |
-| Đọc UTH | `electron/uth.ts` + `linkedom` + Chromium `session` | Đăng nhập, AJAX Moodle, báo cáo điểm, lịch |
-| Kiểm thử | Vitest + jsdom (unit), Playwright + Chrome (E2E web) | 69 unit test / 37 assertion E2E |
+| Logic thuần | TypeScript trong `src/lib/` | analytics, studyPlan, syncDiff, storage, parser, date, routes, desktop |
+| Đọc UTH | `electron/uth.ts` + `electron/credentials.ts` + `linkedom` + Chromium `session`/`safeStorage` | Đăng nhập form/cửa sổ, tự đăng nhập, AJAX Moodle, báo cáo điểm, lịch, hồ sơ |
+| Kiểm thử | Vitest + jsdom (unit), Playwright + Chrome (E2E web) | **89 unit test / 4 file**; **49 assertion E2E** |
 | Điều phối | GitHub Actions | Node 22 & 24: typecheck → test → build → E2E → artifact |
 
 **Nguyên tắc thiết kế**
 
-1. **Local-first.** Snapshot, kịch bản GPA, mốc nhắc, vị trí widget và phiên UTH nằm trong thư mục dữ liệu Electron trên máy. Không có request nào tới server của dự án.
-2. **Đúng một nguồn sự thật ở UI.** `App.tsx` (dashboard) và `IslandApp.tsx` (widget) mỗi bên giữ một `Snapshot`; cả hai đọc/ghi cùng `localStorage` trên origin `dudu://app` và nghe thay đổi của nhau. Main process **không** giữ state snapshot (chỉ giữ vị trí widget trong `island-window.json`).
-3. **Logic thuần tách khỏi React/DOM.** `analytics.ts`, `date.ts`, `routes.ts` là hàm thuần; `uthParser.ts` chỉ nhận DOM/chuỗi, không gọi mạng — chạy được trong main process (linkedom) và test jsdom.
-4. **Main lo phần “hệ điều hành”, renderer lo phần “học tập”.** Mọi việc đăng nhập/đọc UTH nằm ở main (`uth.ts`); renderer chỉ gọi qua cầu `window.dudu`, nhận payload rồi tự gộp và lưu.
-5. **Hai tầng bảo vệ.** Renderer sandbox + `contextIsolation` + preload whitelist + CSP; điều hướng và protocol bị giới hạn trong app/UTH.
-6. **Mềm dẻo khi đồng bộ.** AJAX Moodle là nguồn chính; có fallback đọc HTML, cảnh báo từng môn và chặn ghi đè nếu không đọc được đầu điểm nào.
+1. **Local-first.** Snapshot, kịch bản GPA, mốc nhắc, vị trí widget, tài khoản đã lưu (mã hoá) và phiên UTH nằm trong thư mục dữ liệu Electron. Không có server của dự án.
+2. **Một nguồn sự thật ở UI.** `App.tsx` (dashboard) và `IslandApp.tsx` (widget) mỗi bên giữ một `Snapshot`; cùng đọc/ghi `localStorage` origin `dudu://app`, nghe `storage` event của nhau. Main không giữ state snapshot (chỉ giữ vị trí widget).
+3. **Logic thuần tách khỏi React/DOM.** `analytics.ts`, `studyPlan.ts`, `syncDiff.ts`, `date.ts`, `routes.ts` là hàm thuần; `uthParser.ts` chỉ nhận DOM/chuỗi, không gọi mạng.
+4. **Main lo “hệ điều hành”, renderer lo “học tập”.** Đăng nhập/đọc UTH, DPAPI, vị trí widget ở main; renderer gọi qua `window.dudu`, nhận payload rồi tự gộp/lưu.
+5. **Đồng bộ tin cậy.** Không xoá dữ liệu tốt gần nhất vì một nguồn lỗi; không báo “Đã đồng bộ” khi chỉ đọc được một phần.
+6. **UI ưu tiên hành động.** Widget trả lời “việc gì tiếp theo?” kèm nút làm ngay; “Tối nay học gì?” chia việc vừa sức và nói rõ phần phải dời.
 
 ## 2. Tiến trình, cửa sổ & vị trí widget
 
@@ -55,18 +58,20 @@ flowchart TB
   subgraph MAIN["Electron main process (Node) — electron/main.ts"]
     Proto["dudu://app protocol → dist/"]
     IPC["ipcMain handlers"]
-    WinIsland["islandWin — widget vuông 360×360 ↔ 480×480"]
+    WinIsland["islandWin — widget 360×360 ↔ 480×480"]
     WinDash["dashboardWin 1440×960"]
     WinLogin["loginWin 1120×820 (persist:uth)"]
     Tray["Tray + menu"]
     Shortcut["globalShortcut Alt+Shift+D"]
     Anchor["island-window.json (x, centerY)"]
-    Auth["uth.ts — syncUth / loginUth / logoutUth / checkUthAuth"]
+    Auth["uth.ts — syncUth / loginWithCredentials / loginUth / logoutUth / checkUthAuth"]
+    Creds["credentials.ts — safeStorage/DPAPI → uth-account.bin"]
+    Auto["syncWithAutoLogin · syncInFlight"]
   end
 
   subgraph RENDERER["Renderer (sandbox, contextIsolation)"]
-    Island["island.html → IslandApp.tsx"]
-    Dash["index.html → App.tsx (7 màn hình)"]
+    Island["island.html → IslandApp.tsx (auto-sync 10′)"]
+    Dash["index.html → App.tsx (8 màn hình)"]
     Preload["preload.cjs → contextBridge window.dudu"]
   end
 
@@ -79,553 +84,450 @@ flowchart TB
   IPC --> WinIsland
   IPC --> WinDash
   IPC --> Auth
+  IPC --> Creds
   Anchor --> WinIsland
   WinIsland --> Anchor
   Auth <--> WinLogin
-  Auth -->|"session.fetch (persist:uth)"| Moodle["courses.ut.edu.vn — Moodle AJAX + báo cáo điểm + lịch"]
+  Auth -->|"session.fetch (persist:uth)"| Moodle["courses.ut.edu.vn — Moodle AJAX + báo cáo điểm + lịch + hồ sơ"]
+  Auto --> Auth
+  Auto --> Creds
   Tray --> WinIsland
   Tray --> WinDash
   Shortcut --> WinIsland
   Island <-->|"localStorage dudu://app"| LS[("dudu.snapshot.v1 · dudu.planner.v1 · dudu.notified.v1")]
   Dash <--> LS
 
-  classDef ext fill:#eef3ff,stroke:#7590d6,color:#172033;
+  classDef ext fill:#e4f3e8,stroke:#4e8068,color:#123d32;
   class Moodle ext;
 ```
 
-**Cửa sổ**
+**Cửa sổ** (giữ như v1, chỉ đổi tên/title)
 
 | Cửa sổ | Kích thước | Thuộc tính chính | Mục đích |
 | --- | --- | --- | --- |
-| **Widget** (`islandWin`) | gọn 360 × 360 ↔ chi tiết 480 × 480 (animation ~220 ms) | `frame: false`, `transparent: true`, `alwaysOnTop` (mức `screen-saver`), `skipTaskbar`, mọi workspace + full-screen, `movable: true`, `hasShadow: false`, `showInactive()`; tạm ẩn khi mở dashboard/login | UI chính; mặc định sát trái, giữa dọc (`x = workArea.x + 24`); kéo được; nhớ vị trí |
-| **Dashboard** (`dashboardWin`) | 1440 × 960; min 1020 × 700 | `autoHideMenuBar`, nền `#f6f4ee`, một instance duy nhất; mở lại (kể cả đang minimize) → restore + nạp hash mới + focus; mở → ẩn widget; đóng → hiện lại widget | 7 màn hình đầy đủ |
-| **Đăng nhập UTH** (`loginWin`) | 1120 × 820; min 860 × 620 | `partition: 'persist:uth'`, **không preload**, sandbox, không Node; mở `/login/index.php`; tự đóng khi phát hiện đã đăng nhập; mở → ẩn widget; đóng → hiện lại | Đăng nhập UTH trong app |
+| **Widget** (`islandWin`) | gọn 360 × 360 ↔ chi tiết 480 × 480 (animation ~220 ms) | `frame: false`, `transparent: true`, `alwaysOnTop` (`screen-saver`), `skipTaskbar`, mọi workspace + full-screen, `movable: true`, `hasShadow: false`, `showInactive()`; tạm ẩn khi mở dashboard/login | UI chính; mặc định sát trái, giữa dọc (`x = workArea.x + 24`); kéo được; nhớ vị trí |
+| **Dashboard** (`dashboardWin`) | 1440 × 960; min 1020 × 700 | `autoHideMenuBar`, nền `#f6f4ee`, một instance; mở lại (kể cả đang minimize) → restore + nạp hash mới + focus; mở → ẩn widget; đóng → hiện lại | 8 màn hình đầy đủ |
+| **Đăng nhập UTH** (`loginWin`) | 1120 × 820; min 860 × 620 | `partition: 'persist:uth'`, **không preload**, sandbox, không Node; mở `/login/index.php`; tự đóng khi phát hiện đã đăng nhập; mở → ẩn widget; đóng → hiện lại | Đăng nhập UTH trong app (không lưu tài khoản) |
 
-Cả widget và dashboard đều dùng chung `preload.cjs` và được bảo vệ bởi `secureWindow()` (mục 3.4). Cửa sổ đăng nhập cố ý không áp `secureWindow` vì cần điều hướng trong `courses.ut.edu.vn`.
+Widget + dashboard dùng chung `preload.cjs`, bảo vệ bởi `secureWindow()` (mục 3.4); cửa sổ đăng nhập cố ý không áp `secureWindow` vì cần điều hướng UTH.
 
-### 2.1 Vị trí & kích thước widget
+### 2.1 Vị trí & kích thước widget (không đổi so với v1)
 
-Hằng số trong `electron/main.ts`: `ISLAND_COMPACT_WIDTH = 360`, `ISLAND_COMPACT_HEIGHT = 360`, `ISLAND_DETAIL_WIDTH = 480`, `ISLAND_DETAIL_HEIGHT = 480`, `WINDOW_STATE_FILE = 'island-window.json'`. File trạng thái nằm tại `app.getPath('userData')/island-window.json`; nếu chạy app với `--user-data-dir`, cả anchor lẫn `localStorage`/phiên UTH đều chuyển theo thư mục đó.
+Hằng số: `ISLAND_COMPACT_WIDTH/HEIGHT = 360`, `ISLAND_DETAIL_WIDTH/HEIGHT = 480`, `WINDOW_STATE_FILE = 'island-window.json'`. File trạng thái: `app.getPath('userData')/island-window.json`; chạy với `--user-data-dir` thì cả anchor, `localStorage`, `persist:uth` và `uth-account.bin` đổi theo thư mục đó.
 
-**Anchor** là cặp `{ x, centerY }` — toạ độ đỉnh-trái và tâm dọc của widget (không phải toạ độ tâm đầy đủ):
+- `defaultIslandAnchor()`: `x = workArea.x + 24`, `centerY = workArea.y + height / 2` màn hình chính.
+- `loadIslandAnchor()`: đọc `{ version: 1, x, centerY }`; kiểm tra số hữu hạn + nằm trong `workArea` (x ∈ [area.x, area.x + width − 120], centerY ∈ [area.y + 40, area.y + height − 40], màn hình gần `(x + 120, centerY)`); sai → mặc định.
+- `saveIslandAnchor()`: ghi sau mỗi lần kéo thật; lỗi ghi chỉ `console.warn`.
+- `targetIslandBounds(expanded)`: chọn width/height; màn hình gần `(anchor.x + min(width, 360)/2, anchor.centerY)`; `x = clamp(anchor.x, area.x, area.x + area.width − width)`; `y = clamp(anchor.centerY − height/2, area.y, area.y + area.height − height)` → giữ **mép trái + tâm dọc** khi đổi cỡ.
+- `islandWin.on('moved')`: bỏ qua nếu đang animation hoặc trong `ignoreMovedUntil`; cập nhật anchor từ bounds (`x`, `y + height/2`) + `saveIslandAnchor()`. **Anchor chỉ đổi khi người dùng kéo thật**, không đổi khi animate.
+- `setIslandExpanded(expanded)`: lưu `islandExpanded`, gọi `animateIslandTo(expanded)`; IPC `dudu:island:set-expanded` bỏ qua tham số `height?` còn trong preload.
+- `animateIslandTo(expanded)`: nội suy `x, y, width, height` trong **220 ms** (tick 16 ms, ease-out `1 − (1−t)³`), đặt `ignoreMovedUntil = now + 220 + 250`; xong → `setBounds(target)`.
+- `resetIslandPosition()` (tray **Đưa widget về bên trái màn hình**): anchor = mặc định, animate tới `islandExpanded`, ghi file.
 
-- `defaultIslandAnchor()`: `x = workArea.x + 24`, `centerY = workArea.y + workArea.height / 2` của màn hình chính → sát trái, giữa dọc.
-- `loadIslandAnchor()`: đọc `userData/island-window.json` (dạng `{ version: 1, x, centerY }`); kiểm tra `x`/`centerY` là số hữu hạn; tìm màn hình gần điểm `(x + 120, centerY)`; yêu cầu `x` nằm trong `[area.x, area.x + area.width − 120]` và `centerY` trong `[area.y + 40, area.y + area.height − 40]`. Sai/không đọc được → trả `null` → dùng mặc định.
-- `saveIslandAnchor()`: ghi JSON (tạo thư mục nếu cần) mỗi khi người dùng kéo; lỗi ghi chỉ `console.warn`, không làm hỏng app.
-- `targetIslandBounds(expanded)`: chọn `width/height` theo state; chọn màn hình bằng `screen.getDisplayNearestPoint({ x: anchor.x + min(width, 360) / 2, y: anchor.centerY })`; `x = clamp(anchor.x, area.x, area.x + area.width − width)`; `y = clamp(anchor.centerY − height / 2, area.y, area.y + area.height − height)`. Nhờ vậy khi mở rộng/thu gọn, **mép trái và tâm dọc được giữ** nếu còn chỗ, và widget luôn nằm trong vùng làm việc.
-- `islandWin.on('moved')`: bỏ qua nếu đang animation hoặc trong khoảng `ignoreMovedUntil` (tránh ghi nhầm vị trí trung gian do `setBounds`); ngược lại cập nhật anchor từ bounds hiện tại (`x`, `y + height/2`) và gọi `saveIslandAnchor()`. **Anchor chỉ đổi khi người dùng kéo thật** — không đổi khi animation.
-- `setIslandExpanded(expanded)`: lưu `islandExpanded = expanded` rồi gọi `animateIslandTo(expanded)`. Vì anchor không bị ghi đè bởi bounds tạm, mở rộng/thu gọn luôn quay về đúng mép trái + tâm dọc ban đầu kể cả khi cửa sổ bị kẹp sát mép màn hình. IPC `dudu:island:set-expanded` hiện chỉ truyền `expanded` (tham số `height?` còn trong chữ ký preload nhưng bị bỏ qua).
-- `resetIslandPosition()` (tray → **Đưa widget về bên trái màn hình**): đặt `islandAnchor = defaultIslandAnchor()`, `animateIslandTo(islandExpanded)` rồi `saveIslandAnchor()` — khôi phục vị trí mặc định mà không cần xoá file thủ công.
-- `animateIslandTo(expanded)`: nội suy **cả `x`, `y`, `width`, `height`** từ bounds hiện tại về `targetIslandBounds(expanded)` trong **220 ms** (tick 16 ms, ease-out bậc 3 `1 − (1−t)³`); đặt `islandAnimating` và `ignoreMovedUntil = now + duration + 250` để bỏ qua event `moved` do chính animation; nếu đã ở đúng bounds thì bỏ qua. Kết thúc: `setBounds(target)`, xoá timer, mở cờ.
-- `toggleIsland()` (phím tắt/tray): bật lại `alwaysOnTop` (`screen-saver`), nếu đang ẩn thì `showInactive()`, `focus()`, gửi `dudu:command = 'toggle-island'` để renderer đổi state.
-- Ghi chú thiết kế: `docs/design/DESIGN_NOTES.md` đề xuất mặc định cách trái 16 DIP, gần 1/3 phía trên; bản triển khai dùng `+24` và giữa dọc (chênh lệch nhỏ, có chủ đích để widget cân giữa màn hình).
+**Nhường chỗ cho workspace:** `hideIslandForWorkspace()` (gọi trong `openDashboard()` và `loginUth()`): gửi `dudu:command='collapse-island'`, `setAlwaysOnTop(false)`, `hide()`. `restoreIslandAfterWorkspace()` (khi dashboard/login `closed`): bỏ qua nếu còn dashboard/login; tạo lại widget nếu chưa có; nếu đang ẩn → bật `alwaysOnTop` + `showInactive()`. `Alt+Shift+D`/tray khi widget ẩn vẫn `showInactive()` trước khi gửi lệnh.
 
-**Nhường chỗ cho workspace**
+### 2.2 Vòng đời, tray & phím tắt
 
-- `hideIslandForWorkspace()` (gọi trong `openDashboard()` và `loginUth()`): gửi `dudu:command = 'collapse-island'` cho widget, `setAlwaysOnTop(false)`, `hide()`.
-- `restoreIslandAfterWorkspace()` (gọi khi dashboard/login `closed`): nếu vẫn còn `dashboardWin` hoặc `loginWin` thì không làm gì; nếu widget chưa có thì tạo lại; nếu đang ẩn thì bật `alwaysOnTop(true, 'screen-saver')` + `showInactive()`.
-- Hệ quả: mở dashboard → widget thu gọn & ẩn; đóng dashboard → widget hiện lại; mở login từ widget → widget ẩn, đóng/login xong → hiện lại; mở login từ dashboard → đóng login thì widget vẫn ẩn vì dashboard còn mở.
-- Lưu ý: khi widget đang bị ẩn vì dashboard/login mở, `Alt+Shift+D`/tray vẫn `showInactive()` widget trước khi gửi lệnh.
-
-### 2.2 Vòng đời app, tray & phím tắt
-
-- `app.requestSingleInstanceLock()` — chỉ một phiên. `app.setName('DuDu x UTH')`; Windows: `app.setAppUserModelId('com.dudu.uth')` để toast hiển thị đúng.
-- `second-instance`: ưu tiên đưa **dashboard** lên (restore nếu đang minimize, show, focus); nếu không có thì **cửa sổ đăng nhập**; nếu không thì **widget** (bật `alwaysOnTop`, show nếu ẩn, focus).
-- `app.whenReady()` → `Menu.setApplicationMenu(null)` → `registerAppProtocol()` → `registerIpc()` → `createIslandWindow()` → `globalShortcut.register('Alt+Shift+D', toggleIsland)` (lưu `shortcutAvailable`) → `buildTray()` → `app.on('activate')`.
-- `before-quit`: dừng timer animation (`boundsTimer`), `globalShortcut.unregisterAll()`. `window-all-closed`: thoát (trừ macOS).
-- Tắt dashboard không thoát app (widget vẫn là cửa sổ mở); thoát bằng tray → **Thoát DuDu x UTH** → `app.quit()`.
-- Menu tray: **Mở / thu gọn đảo DuDu x UTH** (nhãn UI hiện vẫn dùng chữ “đảo”), **Đưa widget về bên trái màn hình** (`resetIslandPosition()`), **Mở bảng điều khiển**, **Đồng bộ UTH**, nhãn `Phím tắt: Alt+Shift+D` hoặc `Phím tắt: Alt+Shift+D (đang bị chiếm)` nếu đăng ký thất bại, **Thoát DuDu x UTH**. Nháy đúp tray → mở dashboard. Icon tray: `public/icon32.png` (copy vào `dist/`).
-- `triggerSyncFromTray()`: dashboard đang mở → show/focus dashboard + gửi `dudu:command = 'sync'` cho dashboard; nếu không → bật `alwaysOnTop`, show widget nếu cần, gửi `'sync'` cho widget (widget tự mở rộng trước khi chạy hành động chính).
-- `toggleIsland()` gửi `'toggle-island'`; `hideIslandForWorkspace()` gửi `'collapse-island'`.
+- Một phiên (single-instance lock). `app.setName('DuDu × UTH')`; Windows `app.setAppUserModelId('com.dudu.uth')`.
+- `second-instance`: ưu tiên **dashboard** (restore nếu minimize → show → focus), rồi **login**, rồi **widget**.
+- `whenReady`: `Menu.setApplicationMenu(null)` → `registerAppProtocol()` → `registerIpc()` → `createIslandWindow()` → đăng ký `Alt+Shift+D` (lưu `shortcutAvailable`) → `buildTray()`.
+- `before-quit`: dừng timer animation, `globalShortcut.unregisterAll()`. `window-all-closed`: thoát (trừ macOS).
+- Tray (v2 đổi nhãn “widget”): **Mở / thu gọn widget DuDu × UTH**, **Đưa widget về bên trái màn hình** (`resetIslandPosition`), **Mở bảng điều khiển**, **Đồng bộ UTH** (`triggerSyncFromTray`), nhãn `Phím tắt: Alt+Shift+D` / `(đang bị chiếm)`, **Thoát DuDu × UTH**. Nháy đúp tray → mở dashboard.
+- `triggerSyncFromTray()`: dashboard đang mở → show/focus dashboard + `'sync'`; nếu không → bật `alwaysOnTop`, show widget nếu cần, gửi `'sync'` cho widget.
+- **Tự đồng bộ nền nằm ở renderer của widget** (không phải timer main): khi `loaded` + `isDesktopApp()` → `setTimeout(autoSync, 1200)` rồi `setInterval(autoSync, 10 * 60_000)`. `autoSync` **bỏ qua** khi `busyRef` đang bận (dùng **chung cờ với nút đồng bộ tay trong widget** → không chạy chồng; nếu dashboard + widget cùng đồng bộ một payload, merge lần hai giữ `sync.changes`), khi `needsLoginRef` (đã báo cần đăng nhập — khỏi lặp auto-login sai mỗi 10 phút) hoặc khi `source==='demo'` và `localStorage['dudu.demoPinned.v1']==='1'` (vừa Khôi phục dữ liệu mẫu). Khi chạy: đặt `busyRef=true` **và** `setBusy(true)`; `requestUthSync()` → IPC → `syncWithAutoLogin()`; `ok` → `mergeUthPayload` + `saveSnapshot` (widget ghi, dashboard nhận `storage` event) + `flagNeedsLogin(false)`; `wasDemo` → notice; `need-login` khi (`source==='uth'` **hoặc** `response.autoLoginFailed`) và chưa cảnh báo → `flagNeedsLogin(true)` + notice **`response.message`** một lần; lỗi mạng **im lặng** (bấm tay mới báo); `finally busyRef=false` + `setBusy(false)`. Auto-sync **không** xoá `demoPinned`; chỉ đồng bộ tay thành công (`syncNow`/`handleSync`) mới xoá cờ. `replaceSnapshot` tự clear `needsLogin` khi nhận snapshot UTH mới hơn (`syncedAt` đổi — dashboard vừa đăng nhập/đồng bộ). **Đã sửa theo QA v2:** `syncNow` bấm tay khi `need-login` cũng dùng `response.message`; `autoLoginFailed` dừng auto-login kể cả demo không pin; `autoSync` set `busy` nên nút tay hiện “Đang xử lý…” thay vì bị bỏ qua im lặng; merge cùng `sync.at` giữ `changes`.
 
 ## 3. `dudu://app`, preload, IPC & cô lập
 
 ### 3.1 Protocol `dudu://app`
 
-Trước khi app sẵn sàng, main gọi `protocol.registerSchemesAsPrivileged([{ scheme: 'dudu', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true } }])`. Khi chạy:
+Giữ như v1: `registerSchemesAsPrivileged` (`standard`, `secure`, `supportFetchAPI`, `corsEnabled`, `stream`) → `protocol.handle('dudu', ...)` phục vụ file trong `dist/` (app.getAppPath()/dist); `/` → `index.html`; chặn path traversal (`normalize` + `startsWith(distDir + sep)` → 403); MIME theo đuôi; `cache-control: no-cache`; thiếu → 404. Widget và dashboard **cùng origin `dudu://app`** nên chung `localStorage` + `storage` event. Ảnh brand (`./brand/dudu-avatar.png`, `./brand/uth-logo.png`) được Vite copy từ `public/` sang `dist/`.
 
-- `protocol.handle('dudu', ...)` phục vụ file tĩnh từ `dist/` (`app.getAppPath()/dist`).
-- `/` → `index.html`; `/<path>` → `dist/<path>`; chặn path traversal: sau `path.normalize`, đường dẫn phải nằm trong `distDir + path.sep`, nếu không → **403**.
-- Trả MIME theo đuôi (`.html`, `.js`, `.css`, `.json`, `.svg`, `.png`, `.ico`, `.woff`, `.woff2`), `cache-control: no-cache`; thiếu file → 404.
-- URL sử dụng: `dudu://app/island.html`, `dudu://app/index.html#/overview`, `dudu://app/index.html#/courses/mdt`…
-- **Vì sao:** (1) chạy được trong app đã đóng gói asar mà không cần server; (2) widget và dashboard **cùng origin `dudu://app`** → dùng chung `localStorage` và nhận `storage` event của nhau. Nếu dùng `file://`, mỗi file có thể thành origin riêng và không chia sẻ được kho.
-
-### 3.2 Preload — `window.dudu`
-
-[`electron/preload.ts`](../electron/preload.ts) dùng `contextBridge.exposeInMainWorld('dudu', api)`. Renderer truy cập qua `window.dudu` (kiểu ở `src/lib/desktop.ts`).
+### 3.2 Preload — `window.dudu` (v2 có thêm tài khoản & mở link)
 
 | API | Chữ ký | IPC / hành vi main |
 | --- | --- | --- |
-| `isElectron` | `true` | Cờ nhận biết app desktop |
-| `platform` | `process.platform` | — |
-| `appVersion` | `'0.1.0'` | — |
-| `island.setExpanded(expanded, height?)` | `Promise<void>` | invoke `dudu:island:set-expanded` → `setIslandExpanded(expanded)` (main **bỏ qua** `height`; kích thước do hằng số quyết định) |
-| `island.openDashboard(hash?)` | `Promise<void>` | invoke `dudu:island:open-dashboard` → `openDashboard(hash)` (hash phải bắt đầu `#/`, mặc định `#/overview`) |
-| `island.hide()` | `Promise<void>` | invoke `dudu:island:hide` → `islandWin?.hide()` *(API dự phòng, UI hiện chưa dùng)* |
-| `uth.sync()` | `Promise<DesktopSyncResult>` | invoke `dudu:uth:sync` → `syncUth()`; các lời gọi song song dùng chung `syncInFlight` |
-| `uth.login()` | `Promise<DesktopLoginResult>` | invoke `dudu:uth:login` → `loginUth()` |
-| `uth.check()` | `Promise<{ loggedIn: boolean }>` | invoke `dudu:uth:check` → `checkUthAuth()` *(chưa dùng trong UI)* |
-| `uth.logout()` | `Promise<{ ok: boolean; message: string }>` | invoke `dudu:uth:logout` → `logoutUth()` |
-| `notify({ title, body })` | `Promise<void>` | invoke `dudu:notify` → Electron `Notification`; bấm thông báo → mở dashboard `#/calendar` |
-| `onCommand(callback)` | `() => () => void` | Nghe `dudu:command`; trả hàm huỷ đăng ký |
+| `isElectron`, `platform`, `appVersion` | — | cờ nhận biết / nền tảng / `'0.2.0'` (khớp `package.json`) |
+| `island.setExpanded(expanded, height?)` | `Promise<void>` | `dudu:island:set-expanded` → `setIslandExpanded` (bỏ qua `height`) |
+| `island.openDashboard(hash?)` | `Promise<void>` | `dudu:island:open-dashboard` → `openDashboard` |
+| `island.hide()` | `Promise<void>` | `dudu:island:hide` → `hide()` *(API dự phòng, UI chưa dùng)* |
+| `uth.sync()` | `Promise<DesktopSyncResult>` | `dudu:uth:sync` → `syncWithAutoLogin()`, gộp qua `syncInFlight` |
+| `uth.login()` | `Promise<DesktopLoginResult>` | `dudu:uth:login` → `loginUth()` (cửa sổ UTH) |
+| `uth.loginWithPassword({username,password,remember?})` | `Promise<DesktopLoginResult>` | `dudu:uth:login-password` → `loginWithCredentials` (luôn `logoutUth()` xoá phiên cũ trước để xác minh đúng cặp mới); nếu ok: `remember !== false` → `saveUthAccount` → trả `{...result, saved: true}` (lỗi lưu → `ok:true, saved:false` + cảnh báo trong `message`), ngược lại `clearUthAccount()` + `saved:false` |
+| `uth.account()` | `Promise<{hasSaved, username}>` | `dudu:uth:account` → `getUthAccountHint()` |
+| `uth.check()` | `Promise<{loggedIn}>` | `dudu:uth:check` → `checkUthAuth()` *(UI chưa dùng)* |
+| `uth.logout()` | `Promise<{ok,message}>` | `dudu:uth:logout` → `clearUthAccount()` + `logoutUth()` |
+| `notify({title, body})` | `Promise<void>` | `dudu:notify` → Electron `Notification`; click → `openDashboard('#/calendar')` |
+| `openExternal(url)` | `Promise<boolean>` | `dudu:open-external` → chỉ mở `https://courses.ut.edu.vn/...` bằng `shell.openExternal` |
+| `onCommand(cb)` | `() => () => void` | nghe `dudu:command`: `'toggle-island'`, `'collapse-island'`, `'sync'` |
 
-Các `dudu:command` hiện có:
+IPC main gồm các kênh trên (`dudu:island:set-expanded/open-dashboard/hide`, `dudu:uth:sync/login-password/account/login/check/logout`, `dudu:notify`, `dudu:open-external`). Lệnh `'sync'`: dashboard → `handleSync`; widget → mở rộng nếu đang gọn rồi chạy hành động chính (`Đăng nhập UTH` nếu demo/`needsLogin`, ngược lại `Đồng bộ UTH`).
 
-| Lệnh | Ai gửi | Renderer xử lý |
-| --- | --- | --- |
-| `'toggle-island'` | main: `toggleIsland()` (global shortcut, tray) | `IslandApp`: đổi `expanded` → `island.setExpanded` (mở rộng/thu gọn) |
-| `'collapse-island'` | main: `hideIslandForWorkspace()` trước khi ẩn widget | `IslandApp`: `changeExpanded(false)` |
-| `'sync'` | main: `triggerSyncFromTray()` → dashboard nếu đang mở, ngược lại widget | Dashboard: `handleSync()`; Widget: nếu đang gọn thì mở rộng rồi chạy hành động chính (`Đăng nhập UTH` hoặc `Đồng bộ UTH`) |
+### 3.3 Cô lập, điều hướng & CSP (giữ v1)
 
-### 3.3 IPC handlers (main)
+- Mọi `BrowserWindow`: `contextIsolation: true`, `nodeIntegration: false`, `sandbox: true`; widget/dashboard dùng preload; login không preload.
+- `secureWindow` (widget + dashboard): `setWindowOpenHandler` → `http(s)` mở `shell.openExternal`, luôn deny; `will-navigate` chỉ cho `dudu://app/`, còn lại preventDefault + mở ngoài nếu `http(s)`.
+- Login window được điều hướng tự do trong UTH, không cầu nối vào app; dữ liệu chỉ về qua `session.fetch`.
+- `dudu://` chỉ phục vụ `dist/`; renderer không gọi mạng trực tiếp tới UTH.
+- **CSP** (meta trong HTML): `index.html` — `default-src 'self' blob: data:; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' ws: wss:; base-uri 'none'; form-action 'none'`; `island.html` — `default-src 'self' data:; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self'; base-uri 'none'`. `unsafe-inline` cho style chỉ vì React đặt style nội tuyến; `script-src` không inline/eval.
+- **Mở link UTH:** nút “Mở bài” của widget dùng `openExternal` IPC (whitelist `https://courses.ut.edu.vn/`); liên kết ngoài khác (GitHub/Figma trong Cài đặt) đi qua `setWindowOpenHandler` của `secureWindow`.
 
-| Kênh | Hành vi |
+## 4. Mô hình dữ liệu v2
+
+Định nghĩa tại [`src/types.ts`](../src/types.ts). V2 thêm:
+
+| Kiểu / trường | Ý nghĩa |
 | --- | --- |
-| `dudu:island:set-expanded` | `setIslandExpanded(Boolean(expanded))` |
-| `dudu:island:open-dashboard` | `openDashboard(hash)` |
-| `dudu:island:hide` | `islandWin?.hide()` |
-| `dudu:uth:sync` | nếu chưa có thì tạo `syncInFlight = syncUth().finally(...)` và trả cùng promise cho mọi lời gọi song song |
-| `dudu:uth:login` | `loginUth()` |
-| `dudu:uth:check` | `{ loggedIn: await checkUthAuth() }` (lỗi → `false`) |
-| `dudu:uth:logout` | `logoutUth()` |
-| `dudu:notify` | `Notification` (nếu được hỗ trợ), icon `dist/icon128.png`; click → `openDashboard('#/calendar')` |
+| `Snapshot.sync?: SnapshotSync` | Trạng thái lần đồng bộ gần nhất — để UI không báo “Đã đồng bộ” khi chỉ đọc được một phần. |
+| `Snapshot.attention?: AttentionDismissals` | `{ handled?: Record<id, ISO>; snoozed?: Record<id, ISO> }` — việc đã **Xong** / **Hoãn 1h** trên widget. |
+| `SnapshotSync` | `{ at, partial, gradesAt: string\|null, calendarAt: string\|null, calendarOk, coursesTotal, coursesUpdated, coursesFailed, changes?: SyncChange[] }`. |
+| `SyncChange` / `SyncChangeKind` | `{ id, kind, text, courseId?, courseName? }`; kind: `grade-added`, `grade-changed`, `deadline-added`, `deadline-moved`, `deadline-removed`, `course-added`, `course-removed`. |
+| `UthSyncReport` | `{ at, coursesTotal, coursesOk[], coursesFailed[], coursesEmpty[], calendarOk, calendarError?, profileOk }` — gửi kèm payload để renderer biết phần nào lỗi. |
+| `UthSyncPayload.report?` | báo cáo từng phần (trước đây chỉ có `courses/tasks/profile/warnings`). |
+| `DesktopSyncStatus` | thêm **`'partial'`**: `synced \| partial \| need-login \| error \| cancelled \| not-desktop`. |
+| `AttentionItem` | thêm `taskId?` (để “Xong” đặt `completed=true` cho task) và `url?` (link thẳng tới hoạt động UTH nếu có). |
+| `DesktopLoginResult.saved?` | **mới:** chỉ luồng form — mật khẩu có thực sự được lưu mã hoá hay không; Settings chỉ báo “đã lưu mã hoá” khi `saved && info.hasSaved`. |
+| `DesktopSyncResult.autoLoginFailed?` | **mới:** `need-login` nhưng đã thử tự đăng nhập bằng tài khoản đã lưu và thất bại — auto-sync dừng thử lại (kể cả khi `source==='demo'`) và bật trạng thái Đăng nhập UTH. |
 
-### 3.4 Cô lập, điều hướng & CSP
+Các kiểu cũ giữ nguyên: `Snapshot` (`version:1`, `source`, `syncedAt`, `profile`, `courses`, `tasks`, `studyLog`, `settings`, `warnings?`), `Course`, `Assessment`, `TaskItem`, `StudyDay`, `StudentProfile`, `Settings`. `isSnapshot` validate thêm `sync` và `attention` (mục 5.2).
 
-- Mọi `BrowserWindow` đều `contextIsolation: true`, `nodeIntegration: false`, `sandbox: true`; widget/dashboard dùng preload; login không preload.
-- `secureWindow(win)` (widget + dashboard):
-  - `setWindowOpenHandler`: URL `http(s)` → `shell.openExternal(url)`; luôn `{ action: 'deny' }`.
-  - `will-navigate`: chỉ cho phép URL bắt đầu bằng `dudu://app/`; còn lại `event.preventDefault()`, nếu là `http(s)` thì mở bằng trình duyệt hệ thống.
-- Login window được phép điều hướng tự do trong UTH (đó là cửa sổ trình duyệt thu nhỏ), nhưng không có cầu nối nào vào app; dữ liệu chỉ quay về qua `session.fetch` của main.
-- `dudu://` chỉ phục vụ file trong `dist/`; không mở thư mục khác.
-- Renderer không gọi mạng trực tiếp tới UTH; mọi request UTH do main thực hiện.
-- **CSP trong HTML** (meta `Content-Security-Policy`):
-  - `index.html`: `default-src 'self' blob: data:; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' ws: wss:; base-uri 'none'; form-action 'none'`.
-  - `island.html`: `default-src 'self' data:; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self'; base-uri 'none'`.
-  - Không inline script/eval, không script từ xa; `style-src` cần `'unsafe-inline'` cho style nội tuyến của React (thanh tiến độ, slider…). Dashboard mở `ws: wss:` để HMR của Vite hoạt động khi dev; widget chỉ `connect-src 'self'`. Font và ảnh đều từ bundle local.
-
-## 4. Mô hình dữ liệu
-
-Định nghĩa tại [`src/types.ts`](../src/types.ts).
-
-| Kiểu | Trường chính | Ghi chú |
-| --- | --- | --- |
-| `Snapshot` | `version: 1`, `source: 'demo' \| 'uth'`, `syncedAt`, `profile`, `courses`, `tasks`, `studyLog`, `settings`, `warnings?` | Toàn bộ trạng thái ứng dụng; là đơn vị lưu trữ và xuất/nhập JSON. |
-| `Course` | `id`, `code`, `name`, `shortName?`, `credits`, `creditsEstimated?`, `lecturer?`, `tone`, `currentScore?`, `progress?`, `url?`, `highlight?`, `assessments[]` | `creditsEstimated: true` khi tín chỉ do app tạm gán. `currentScore` ưu tiên hơn điểm tự tính (khi có). |
-| `Assessment` | `id`, `name`, `kind`, `weight` (0–100), `score \| null`, `maxScore?`, `status`, `dueAt?`, `note?` | `kind`: `quiz`, `assignment`, `attendance`, `project`, `midterm`, `final`, `other`. `status`: `graded`, `pending`, `missing`, `upcoming`, `not-graded`. `score` cùng thang `maxScore` (mặc định 10). `missing` là **dữ liệu khai báo** (từ snapshot/JSON), không tự suy từ thời gian. |
-| `TaskItem` | `id`, `courseId?`, `title`, `detail?`, `dueAt`, `kind`, `completed?` | Deadline không gắn đầu điểm. Việc tự thêm có id `manual-*`; sự kiện lịch UTH có id `uth-event-*`. |
-| `StudyDay` | `date` (`YYYY-MM-DD`, giờ địa phương), `minutes` | Nhật ký học; ghi nhanh +25 phút từ Tổng quan. |
-| `StudentProfile` | `name`, `initials`, `university`, `term`, `termLabel`, `creditsGoal`, `bio?` | Demo: Lê Thanh Tú / học kỳ I 2026–2027 / mục tiêu 24 tín chỉ. Sync thật chỉ cập nhật `term`, `termLabel`, `university`. |
-| `Settings` | `targetGpa`, `weeklyStudyGoalMinutes`, `lowGradeThreshold`, `reminders` | Demo: 8.2 / 480 phút / 8.0 / bật. |
-| `UthSyncPayload` | `source: 'uth'`, `syncedAt`, `courses`, `tasks?`, `profile?`, `warnings?` | Main trả về trong `DesktopSyncResult.payload`; renderer gộp vào snapshot. |
-| `DesktopSyncResult` | `ok`, `status: 'synced' \| 'need-login' \| 'error' \| 'cancelled' \| 'not-desktop'`, `message`, `payload?` | Kết quả từ `requestUthSync()` / IPC. |
-| `DesktopLoginResult` | `ok`, `status: 'logged-in' \| 'cancelled' \| 'error' \| 'not-desktop'`, `message` | Kết quả từ cửa sổ đăng nhập. |
-
-Các trường `creditsEstimated`, `warnings`, `source` không chỉ để hiển thị: chúng là cách app thừa nhận dữ liệu chưa chắc chắn thay vì che đi.
-
-> **`missing` vs “quá hạn chưa có điểm”:** bảng điểm Moodle không cho biết sinh viên đã nộp hay chưa. Vì vậy `enrichAssessmentsWithEvents` **không** đổi đầu điểm quá hạn thành `missing`; `getAttentionItems` vẫn tạo việc ưu tiên (`kind: 'deadline'`, `priority: 'urgent'`, `detail: 'Quá hạn chưa có điểm · …'`, `meta: 'Quá hạn …'`). Chỉ đầu điểm có `status === 'missing'` tường minh mới được xem là “Chưa nộp”.
-
-## 5. Lưu trữ & đồng bộ trạng thái
+## 5. Lưu trữ, validate & gộp đồng bộ tin cậy
 
 ### 5.1 Khóa lưu trữ
 
-| Khóa / file | Nơi lưu | Nội dung | Ai đọc/ghi |
+| Khóa / file | Nơi lưu | Nội dung | Ai ghi |
 | --- | --- | --- | --- |
-| `dudu.snapshot.v1` | `localStorage` origin `dudu://app` (trong app) | `Snapshot` (JSON) | `src/lib/storage.ts`; dashboard & widget |
-| `dudu.planner.v1` | cùng `localStorage` | `{ target, scores, savedAt }` — kịch bản GPA | chỉ `Planner.tsx`; xoá khi “Khôi phục dữ liệu mẫu” / nút reset của ErrorBoundary |
-| `dudu.notified.v1` | cùng `localStorage` | `Record<itemId, epochMs>` — chống nhắc lặp | chỉ `IslandApp.tsx` |
-| `island-window.json` | `app.getPath('userData')` của Electron (file riêng ngoài `localStorage`; đổi theo `--user-data-dir`) | `{ version: 1, x, centerY }` — anchor vị trí widget | chỉ `electron/main.ts` (`loadIslandAnchor`/`saveIslandAnchor`) |
-| `dudu:snapshot-updated` | DOM event (không lưu) | `CustomEvent.detail = Snapshot` | `saveSnapshot` phát; `subscribeSnapshot` nghe trong cùng cửa sổ |
-| `storage` event | Trình duyệt phát khi cửa sổ khác ghi `localStorage` | — | `subscribeSnapshot` nghe để widget ↔ dashboard đồng bộ |
+| `dudu.snapshot.v1` | `localStorage` origin `dudu://app` | `Snapshot` (gồm `sync?`, `attention?`) | `storage.ts` từ dashboard/widget sau merge hoặc thao tác người dùng |
+| `dudu.planner.v1` | cùng `localStorage` | `{ target, scores, savedAt }` — kịch bản GPA | `Planner.tsx`; xoá khi khôi phục mẫu |
+| `dudu.notified.v1` | cùng `localStorage` | `Record<itemId, epochMs>` — chống nhắc lặp 12 giờ | `IslandApp.tsx`; xoá khi khôi phục mẫu |
+| `dudu.demoPinned.v1` | cùng `localStorage` | `'1'` — cờ tạm dừng tự đồng bộ nền sau **Khôi phục dữ liệu mẫu** | Settings đặt khi khôi phục; `App.handleSync` / `Island.syncNow` xoá khi đồng bộ tay thành công; `autoSync` bỏ qua khi demo + cờ |
+| `island-window.json` | `userData` | `{ version: 1, x, centerY }` — anchor widget | `main.ts` |
+| `uth-account.bin` | `userData` | JSON `{ version: 1, username, password, savedAt }` **đã mã hoá** bằng `safeStorage` (DPAPI…) | `credentials.ts`; xoá khi Đăng xuất / bỏ Ghi nhớ |
+| `dudu:snapshot-updated` (event) | DOM (không lưu) | `CustomEvent.detail = Snapshot` | `saveSnapshot` phát; `subscribeSnapshot` nghe cùng cửa sổ |
+| `storage` event | trình duyệt | — | nghe thay đổi giữa widget ↔ dashboard |
 
-`localStorage` của app nằm trong thư mục dữ liệu Electron (`app.getPath('userData')`, trên Windows mặc định `%APPDATA%\DuDu x UTH`). Bản web xem thử dùng `localStorage` của origin dev/preview (kho riêng). Không có đồng bộ lên tài khoản Google/đám mây hay máy chủ nào.
+`localStorage` và `uth-account.bin` nằm trong `app.getPath('userData')` (Windows mặc định `%APPDATA%\DuDu × UTH`); đổi theo `--user-data-dir`. Không đồng bộ đám mây; không gửi server.
 
-### 5.2 `src/lib/storage.ts`
+### 5.2 `isSnapshot` — validate sâu
 
-- `isSnapshot(value)` — **validate sâu**:
-  - root: object; `version === 1`; `source` ∈ `demo|uth`; `syncedAt` là ngày hợp lệ (`Date.parse`).
-  - `courses[]`: id/code/name chuỗi; `credits` số; `tone` hợp lệ; trường tuỳ chọn đúng kiểu (`shortName`, `creditsEstimated` boolean, `lecturer`, `room`, `url`, `highlight`); `currentScore` null/số; `progress` 0–100; `lastActivityAt` ngày hợp lệ; `assessments[]` đúng kiểu.
-  - `assessments[]`: id/name chuỗi; `kind`/`status` trong enum; `weight` số; `score` null hoặc số; `dueAt`/`gradedAt` (nếu có) ngày hợp lệ; `note`/`url` chuỗi; `maxScore` số.
-  - `tasks[]`: id/title chuỗi; `dueAt` ngày hợp lệ; `kind` trong enum nếu có; `courseId`/`detail`/`url` chuỗi nếu có; `completed` boolean nếu có.
-  - `studyLog[]`: `date` đúng `YYYY-MM-DD` + parse được; `minutes` số ≥ 0.
-  - `settings`: `targetGpa` 0–10; `weeklyStudyGoalMinutes > 0`; `lowGradeThreshold` 0–10; `reminders` boolean.
-  - `profile`: name/initials/university/term/termLabel chuỗi; `creditsGoal` số; `bio` chuỗi nếu có.
-  - `warnings` (nếu có): mảng chuỗi.
-  - Dùng cho cả `loadSnapshot` và **Nhập JSON**.
-- `loadSnapshot()` — đọc `localStorage`, `JSON.parse`, `isSnapshot`; lỗi/hỏng → `null` (không ném).
-- `saveSnapshot(snapshot)` — ghi JSON + phát `dudu:snapshot-updated`. Nếu `localStorage` lỗi (quota…) thì ném ra để `App.tsx` hiện toast.
-- `subscribeSnapshot(listener)` — nghe `storage` (cửa sổ khác) và `dudu:snapshot-updated` (cùng cửa sổ); chỉ gọi listener khi `isSnapshot` hợp lệ.
-- `mergeUthPayload(previous, payload)`:
-  - `source = 'uth'`, `syncedAt = payload.syncedAt`; `courses` **thay** bằng payload; `warnings` thay; `profile` gộp (`{...previous.profile, ...payload.profile}` — giữ tên hiện có).
-  - `tasks`: giữ các task cũ **không** phải sự kiện UTH (id không bắt đầu `uth-event-`) và không trùng id với payload mới → deadline tự thêm (`manual-*`) không bị xoá; với task UTH trùng id, giữ `completed: true` của lần trước; cộng thêm task mới.
-  - `studyLog`: nếu `previous.source === 'demo'` → `[]` (không trộn nhật ký mẫu vào dữ liệu thật, kể cả phút người dùng tự ghi khi đang ở chế độ demo); nếu đã là `uth` → giữ nguyên.
-  - `settings` luôn được giữ.
-- `clearSnapshot()` — gỡ khóa snapshot (API tiện ích, UI hiện không gọi).
-- `fileSafeTimestamp(iso)` — tiện ích đặt tên file.
+Giữ toàn bộ kiểm tra v1 (ngày hợp lệ cho `syncedAt`/`dueAt`/`gradedAt`/`lastActivityAt`; `studyLog.date` đúng `YYYY-MM-DD`; enum `kind`/`status`/`tone`/`source`; khoảng `settings`, `progress` 0–100, `minutes` ≥ 0; trường tuỳ chọn đúng kiểu) và thêm:
 
-### 5.3 Vòng đời trạng thái
+- `sync` (nếu có): `at` ngày hợp lệ; `partial` boolean; `gradesAt`/`calendarAt` null hoặc ngày; `calendarOk` boolean; `coursesTotal/coursesUpdated/coursesFailed` số; `changes` (nếu có) là mảng object có `id`/`kind`/`text` chuỗi.
+- `attention` (nếu có): `handled`/`snoozed` là map `id → ngày hợp lệ` (không bắt buộc có cả hai).
+- Dùng cho cả `loadSnapshot` và **Nhập JSON**; file sai → bị từ chối, không làm vỡ dashboard.
 
-**Dashboard (`src/App.tsx`)**
+### 5.3 `mergeUthPayload(previous, payload)` — trái tim của đồng bộ tin cậy
 
-1. Khởi tạo `useState(() => buildDemoSnapshot(new Date()))` → có giao diện ngay; sau đó `loadSnapshot()` thay thế nếu đã có snapshot.
-2. `subscribeSnapshot` → cập nhật state khi widget ghi (hoặc cửa sổ khác ghi).
-3. `updateSnapshot(updater)` → state + `saveSnapshot(next)` (bất đồng bộ, lỗi → toast). Mọi màn hình đi qua hàm này.
-4. `handleSync()` → `requestUthSync()`:
-   - `ok && payload` → `updateSnapshot(mergeUthPayload(snapshotRef.current, payload))` + toast;
-   - `need-login` → mở modal “Đăng nhập UTH để đồng bộ”;
-   - `not-desktop` → mở modal hướng dẫn dùng app desktop;
-   - còn lại → toast lỗi.
-5. `handleLogin()` → `requestUthLogin()`; thành công → toast + `handleSync()`; đóng cửa sổ giữa chừng → im lặng; lỗi → toast. `loggingIn` khoá nút lặp.
-6. `onCommand('sync')` (nếu có) → `handleSync()`.
+Với `report = payload.report`, `previousIsUth = previous.source === 'uth'`, `calendarOk = report?.calendarOk ?? true`:
 
-**Widget (`src/island/IslandApp.tsx`)**
+1. **Tín chỉ người dùng sửa:** nếu course cũ (khi `previousIsUth`) có `creditsEstimated === false` → giữ `credits` + `creditsEstimated: false` của người dùng; ngược lại lấy tín chỉ từ payload (1 TC + `creditsEstimated=true`).
+2. **Môn báo cáo rỗng bất thường:** nếu môn cũ có đầu điểm mà payload mới `assessments.length === 0` → giữ course cũ (cập nhật tên/mã cơ bản, tín chỉ theo quy tắc trên), tăng `preservedEmpty`.
+3. **Mượn `dueAt`/`url` cũ (mọi lần sync):** khi có course cũ (`previousIsUth`), `carryDueFromPrevious` chạy cho **mọi** đầu điểm mới thiếu `dueAt` — kể cả `calendarOk=true` (sự kiện ra khỏi cửa sổ 120/180 ngày hoặc lịch không trả) — tìm đầu điểm cũ trùng `id`/tên chuẩn hoá, mượn `dueAt`/`url`; nếu mượn lại `dueAt` và trạng thái mới là `not-graded` → `upcoming` (tránh hiển thị nhầm “Chưa diễn ra”).
+4. **Môn lỗi hoàn toàn:** `report.coursesFailed` mà chưa có trong danh sách mới → thêm lại course cũ (nếu có).
+5. **Task — last-known-good:** khi `report && previousIsUth`, giữ task `uth-event-*` cũ **không còn** trong `payload.tasks` (dù lịch lỗi hay thành công, kể cả sự kiện ra khỏi cửa sổ 180 ngày), **trừ khi** `coveredByAssessment(task)`: có course trong `mergedCourses` và có đầu điểm cùng tên chuẩn hoá với `dueAt != null`, `score != null` hoặc `status === 'graded'` → task đã được đầu điểm đại diện, bỏ để không sinh “quá hạn ảo”. Task `manual-*`/không phải UTH luôn giữ; `completed` của task UTH trùng id giữ qua `previousById`; không xoá task tay.
+6. **`sync` metadata:** chỉ tạo khi có `report` (payload cũ không report → giữ `previous.sync`):
+   - `at = report.at || payload.syncedAt`; `partial = report.coursesFailed.length > 0 || !report.calendarOk || preservedEmpty > 0` (chú ý: `uth.ts` trả `status: 'partial'` chỉ cho failed/lịch; môn rỗng bất thường được merge tính lại thành partial → UI vẫn “Đồng bộ một phần”).
+   - `updatedCount = report.coursesOk.filter((id) => !report.coursesEmpty.includes(id)).length`; `gradesAt = updatedCount > 0 ? at : previous.sync?.gradesAt ?? null`; `calendarAt = report.calendarOk ? at : previous.sync?.calendarAt ?? null`; `calendarOk`; `coursesTotal`; `coursesUpdated = updatedCount` (**không** tính môn báo cáo rỗng); `coursesFailed = report.coursesFailed.length`.
+7. **“Có gì mới”:** nếu `report`, `candidate.sync` tồn tại và **`previous.source === 'uth'`** → `changes = buildSyncChanges(previous, candidate)`; nếu có → gắn `sync.changes` (tối đa 12). Lần đầu demo → UTH: không có changes. Nếu `changes` rỗng **nhưng** `previous.sync?.at === candidate.sync.at` và `previous.sync.changes` còn → giữ lại `previous.sync.changes` (cùng một payload được merge lần hai, ví dụ auto-sync island + đồng bộ tay dashboard — “Có gì mới” không bị xoá).
+8. **Dọn dismissals:** tính `validIds` = id của `getAttentionItems(candidate, new Date(report?.at || payload.syncedAt), { ignoreDismissals: true })`; giữ `handled`/`snoozed` chỉ cho id còn tồn tại; không còn → xoá `attention`.
+9. **Các trường khác:** `source='uth'`, `syncedAt=payload.syncedAt`, `profile` gộp, `courses` thay, `warnings` thay, `studyLog` = `[]` nếu trước là demo (kể cả phút tự ghi) còn không thì giữ; `settings` giữ.
+10. **Profile:** payload có thể gồm `name`/`initials` đọc best-effort từ `/user/profile.php`; gộp đè lên profile cũ; `term`/`termLabel`/`university` như v1.
 
-- Cùng khởi tạo demo + `loadSnapshot()` + `subscribeSnapshot`; `now` cập nhật mỗi 30 giây để tính “Còn N giờ”.
-- `syncNow()` → `requestUthSync()`; `ok` → `mergeUthPayload(snapshotRef.current, payload)` → `saveSnapshot(merged)` (widget **ghi** snapshot, dashboard tự cập nhật nhờ `storage` event); `need-login` → `needsLogin = true` + gợi ý; lỗi → notice.
-- `loginAndSync()` → `requestUthLogin()`; `ok` → `syncNow()`; `cancelled` → không báo lỗi; khác → notice lỗi.
-- `handlePrimaryAction()`: nếu `needsLogin` hoặc snapshot đang `source === 'demo'` → `loginAndSync()`; ngược lại → `syncNow()`. Nhãn nút tương ứng **Đăng nhập UTH** / **Đồng bộ UTH**.
-- `busyRef` chặn gọi chồng; `changeExpanded(next)` cập nhật state + gọi `window.dudu?.island.setExpanded(next)`.
+> **Hệ quả cần biết:** tín chỉ sửa trên snapshot **demo** không được mang sang lần sync thật đầu tiên (vì chưa phải `previous.source === 'uth'`) — sửa lại sau lần đầu. Lần sync đầy đủ vẫn có thể giữ **task UTH cũ** last-known-good (nếu chưa được đầu điểm đại diện), task tay, tín chỉ đã sửa và dismissals còn hợp lệ; còn **môn/đầu điểm** cũ không còn trong payload sẽ bị thay (trừ môn lỗi/rỗng).
 
-**Ai ghi snapshot?** Chỉ renderer của cửa sổ đang thao tác (dashboard khi sync/login từ dashboard; widget khi sync/login từ widget). Main trả payload, **không** ghi `localStorage`; nhờ cùng origin, cửa sổ còn lại nhận `storage` event. Main cũng **gộp** các lời gọi `dudu:uth:sync` song song (`syncInFlight`).
+### 5.4 Vòng đời trạng thái & quyết định ai ghi
 
-### 5.4 Xuất / nhập JSON, khôi phục mẫu & ErrorBoundary
+- **Dashboard (`App.tsx`):** khởi tạo demo → `loadSnapshot` → `subscribeSnapshot`; `updateSnapshot` = state + `saveSnapshot`; `handleSync` → `requestUthSync`; `ok` (gồm `partial`) → `mergeUthPayload(snapshotRef.current, payload)` + toast `response.message`; `need-login` → modal đăng nhập; `not-desktop` → modal hướng dẫn; lỗi → toast. `onCommand('sync')` → `handleSync`. `handleLogin` → `requestUthLogin` → `handleSync`.
+- **Widget (`IslandApp.tsx`):** demo → `loadSnapshot` → `loaded` → `subscribeSnapshot`; `syncNow`/`loginAndSync`/`autoSync` ghi snapshot bằng `mergeUthPayload` + `saveSnapshot` (nhờ chung origin, dashboard tự cập nhật); `needsLogin` (state + ref) điều khiển nút chính; `busyRef` chặn chồng.
+- **Main không ghi snapshot**; chỉ ghi `island-window.json`, `uth-account.bin`, và (qua Electron) `localStorage`/partition của Chromium. `dudu:uth:sync` gộp mọi lời gọi song song qua `syncInFlight`.
+- **Xuất/Nhập JSON:** xuất `JSON.stringify(snapshot)` → `dudu-hoc-tap-YYYY-MM-DD.json` (có thể gồm `sync`, `attention`, `changes`; **không** có `uth-account.bin`, cookie, kịch bản GPA); nhập → `JSON.parse` → `isSnapshot` → thay toàn bộ snapshot.
+- **Khôi phục dữ liệu mẫu** (Cài đặt): xác nhận → xoá `dudu.planner.v1` + `dudu.notified.v1` → **đặt `dudu.demoPinned.v1='1'`** → snapshot = `buildDemoSnapshot` (không xoá phiên/tài khoản UTH, vị trí widget). Cờ pin làm auto-sync bỏ qua đến khi bạn chủ động **Đồng bộ UTH** (App `handleSync`/widget `syncNow`/`loginAndSync` thành công → xoá cờ). **ErrorBoundary** (dashboard): “Tải lại giao diện” hoặc “Khôi phục dữ liệu mẫu” — xoá snapshot + planner + notified, **cũng đặt `dudu.demoPinned.v1='1'`** rồi reload. Widget không có ErrorBoundary riêng.
 
-- **Xuất:** `JSON.stringify(snapshot, null, 2)` → tải `dudu-hoc-tap-YYYY-MM-DD.json` (gồm hồ sơ, môn, đầu điểm, deadline, nhật ký học, cài đặt; **không** gồm kịch bản GPA, mốc nhắc hay vị trí widget).
-- **Nhập:** đọc file → `JSON.parse` → `isSnapshot` (deep validate, gồm ngày hợp lệ) → **thay toàn bộ** snapshot. Không merge; không kiểm tra thêm ngoài `isSnapshot`; chỉ nhập file tin cậy. File sai → toast lỗi.
-- **Khôi phục dữ liệu mẫu (Cài đặt):** hỏi xác nhận; xoá `dudu.planner.v1` **và `dudu.notified.v1`**; thay snapshot bằng `buildDemoSnapshot(new Date())` (không xoá phiên UTH, không xoá `island-window.json`).
-- **ErrorBoundary** (bọc dashboard): lỗi render → màn hình “Ơ, giao diện gặp lỗi rồi.”; nút **Tải lại giao diện** và **Khôi phục dữ liệu mẫu** (xoá `dudu.snapshot.v1`, `dudu.planner.v1`, `dudu.notified.v1` rồi reload). Widget chưa có ErrorBoundary riêng.
+## 6. Tài khoản UTH, DPAPI & tự đăng nhập
 
-## 6. Widget vuông (renderer)
+### 6.1 `electron/credentials.ts`
 
-`island.html` → `src/island/main.tsx` → `IslandApp.tsx` + `island.css` (nền trong suốt; `html, body, #root` cao 100%). Root dùng class `island-root is-compact` hoặc `island-root is-expanded`; bên trong là `.island-shell` (bo góc 36 px khi gọn / 40 px khi chi tiết; đệm trong suốt 6 px quanh vỏ cho viền + bóng).
+- **Chỉ lưu khi người dùng chọn Ghi nhớ** (form tài khoản gửi `remember`; mặc định Settings bật). Không chọn → `clearUthAccount()`; không có đường nào khác ghi file.
+- `saveUthAccount(username, password)`:
+  - validate không rỗng; `await safeStorage.isAsyncEncryptionAvailable()`; nếu không có → `{ ok: false, message: 'Hệ điều hành chưa hỗ trợ mã hoá an toàn — mật khẩu không được lưu…' }`.
+  - payload `{ version: 1, username: username.trim(), password, savedAt }` → `safeStorage.encryptStringAsync(JSON.stringify(payload))` → ghi `userData/uth-account.bin` với mode `0o600`.
+- `loadUthAccount()`: đọc file; nếu không có / `safeStorage` không khả dụng → `null`; `decryptStringAsync`; nếu `shouldReEncrypt` → ghi lại bản mã mới; `JSON.parse`, kiểm tra username/password; xoá biến plain sau khi đọc; lỗi → `null` (không ném).
+- `clearUthAccount()`: `rmSync` file (bỏ qua lỗi).
+- `getUthAccountHint()`: `{ hasSaved, username: account?.username ?? null }` → hiển thị “Đã lưu tài khoản {username}” trong Cài đặt (không trả password ra renderer).
+- Trên Windows `safeStorage` dùng **DPAPI** (mã hoá gắn tài khoản Windows); macOS Keychain; Linux libsecret. App không tự viết mật mã; **không ghi mật khẩu ra log**, không đưa vào snapshot/JSON, không gửi đi đâu khác ngoài form login `courses.ut.edu.vn`.
+- Lưu ý: `getUthAccountHint` giải mã file để lấy username (không trả password); nếu giải mã thất bại → coi như chưa lưu.
+
+### 6.2 Các luồng đăng nhập
+
+| Luồng | Hàm | Hành vi |
+| --- | --- | --- |
+| **Cửa sổ UTH** | `loginUth()` (IPC `dudu:uth:login`) | Ẩn widget; mở `BrowserWindow` `/login/index.php` partition `persist:uth`, sandbox, không preload; `did-finish-load` rời `/login` → `finishLoginIfSuccessful()` gọi `checkUthAuth()` (`GET /my/courses.php`); thành công → đóng cửa sổ, trả `logged-in`; đóng giữa chừng → `cancelled`; đang mở sẵn → focus + `cancelled`. **Không lưu tài khoản.** |
+| **Form tài khoản** | `loginWithCredentials(username, password)` (IPC `dudu:uth:login-password`) | **Luôn `logoutUth()`** (xoá storage + cache `persist:uth`) trước khi làm gì tiếp — kể cả khi đang có phiên cũ (fix “Đổi tài khoản” bị bỏ qua/ lưu mật khẩu chưa xác minh). Sau đó `GET /login/index.php` → đọc `logintoken` + `action` form (`#login`/`.login-form`) → `POST` `application/x-www-form-urlencoded` (`username`, `password`, `logintoken`, `anchor` nếu có; headers Origin/Referer) → nếu còn dấu hiệu form login → đọc thông báo lỗi (`.loginerrors`, `.alert-danger`, `[data-region="login-error"]`) hoặc báo “Sai tài khoản hoặc mật khẩu”; xác nhận lại bằng `checkUthAuth()` → `logged-in`. Không còn early-return “phiên đang hoạt động”. |
+| **Sau form** | IPC handler | `remember !== false` → `saveUthAccount`; lưu OK → `{...result, saved:true}`; lưu lỗi → vẫn `ok:true, saved:false` kèm cảnh báo trong `message`; `remember === false` → `clearUthAccount()` + `saved:false`. Settings nhận xong → `onSync()` + cập nhật `account()`; chỉ báo “đã lưu mã hoá” khi `result.saved && info.hasSaved`, nếu không thì “Chưa lưu được mật khẩu…”. |
+| **Tự đăng nhập** | `syncWithAutoLogin()` trong main | `syncUth()` → nếu `need-login` → `loadUthAccount()`; có → `loginWithCredentials` → nếu ok → `syncUth()` lần nữa; không có tài khoản → trả `need-login`; có tài khoản nhưng đăng nhập thất bại → trả `need-login` kèm **`autoLoginFailed: true`** + message “Không tự đăng nhập được bằng tài khoản đã lưu (…): …”. Mọi đường sync (IPC, tray, auto) đều đi qua hàm này. |
+| **Đăng xuất** | IPC `dudu:uth:logout` | `clearUthAccount()` + `logoutUth()` (clearStorageData + clearCache partition `persist:uth`) → `{ ok, message }`. Không xoá snapshot. |
+
+- **Tự đồng bộ nền:** widget gọi sync sau ~1,2 s và mỗi 10 phút (mục 2.2). Qua `syncWithAutoLogin`, nếu có tài khoản đã lưu thì phiên hết hạn được tự đăng nhập lại. Auto-sync bỏ qua khi đang chờ đăng nhập hoặc demo vừa được pin; dùng chung `busyRef` với nút tay.
+- **Trạng thái UI:** widget `sourceLabel` = `Dữ liệu minh hoạ` / `Đã đồng bộ` / `Đồng bộ một phần`; nút chính = `Đăng nhập UTH` khi demo/`needsLogin`, còn lại `Đồng bộ UTH`. Auto-sync chỉ hiện notice khi chuyển demo→UTH lần đầu hoặc lần đầu phát hiện phiên hết hạn (một lần, nội dung **`response.message`**); lỗi khác im lặng.
+
+## 7. Widget vuông v2
+
+Files: `island.html` → `src/island/main.tsx` → `IslandApp.tsx` + `island.css`. Root `.island-root is-compact` / `is-expanded`; vỏ `.island-shell` nền giấy sáng, bo 32 px, đệm trong suốt 6 px. **V2 bỏ vòng sức khoẻ khỏi cả hai trạng thái** và thêm thẻ việc tiếp theo + quick actions.
 
 **Gọn — 360 × 360** (`.island-compact`)
-- **Header** (`.island-top`, vùng kéo `-webkit-app-region: drag`, `cursor: grab`, `title="Giữ và kéo để di chuyển"`): logo sprout + **DuDu x UTH** + `termLabel`; bên phải: chip nguồn **Đã đồng bộ** / **Dữ liệu minh hoạ**, icon grip, nút mở rộng (`Maximize2`, `aria-label="Mở rộng DuDu x UTH"`).
-- **Hai thẻ**: **Sức khoẻ HK** — vòng ring + số + lời nhắn (`Đang giữ nhịp tốt` ≥ 85 / `Khá vững` ≥ 75 / `Cần chỉnh nhịp`; chưa có GPA → “Chưa có điểm”) + `credits/creditsGoal tín chỉ` (khi có tín chỉ ước tính: dấu `*` + tooltip “Số tín chỉ đang ước tính — LMS không trả về tín chỉ thật”); **GPA dự kiến** — delta `+0.2`/`0.0`/`−…` (đỏ khi âm), số GPA, mục tiêu. `IslandRing` nhận `value: number | null`: khi chưa có GPA truyền `null` → vòng rỗng, hiện `—` (bỏ `/100`), `aria-label` = “Chưa có điểm để tính sức khoẻ học kỳ”.
-- **Thẻ deadline gần nhất** (`.island-next`; bấm → mở dashboard đúng màn hình): kicker `Gấp|Cao|Chú ý · <meta kiểu “Còn 3 giờ”>`, tên việc, tên môn; nếu không có → “Không có deadline gần. Thở phào nhẹ nhõm nhé!”.
-- **Hai stat**: **Cần chú ý** (`important.length` việc — urgent/high) và **Chuỗi học** (`streak` ngày).
-- **Footer**: **Đăng nhập UTH / Đồng bộ UTH** (khoá khi `busy`) + **Bảng điều khiển** (`LayoutDashboard`).
 
-**Chi tiết — 480 × 480** (`.island-detail`)
-- **Header** (vùng kéo): logo + tên + học kỳ; chip nguồn; grip; nút thu gọn (`Minimize2`, `aria-label="Thu gọn DuDu x UTH"`).
-- **Hero**: vòng **Sức khoẻ học kỳ** (cùng `IslandRing` — chưa có GPA thì `—` + aria “Chưa có điểm để tính sức khoẻ học kỳ”) + lời nhắn + `credits/creditsGoal tín chỉ tích luỹ` (khi ước tính: “· ước tính” + tooltip); khối **GPA dự kiến** (delta, điểm, mục tiêu).
-- **4 KPI** (`.island-kpis`): **Tín chỉ** (`credits/creditsGoal`), **Cần chú ý** (`important.length`), **Chuỗi học** (`streak`), **Dưới ngưỡng** (`lows.length` — số đầu điểm **có trọng số** dưới ngưỡng, từ `getLowAssessments`).
-- **Grid**: cột trái **Cần xử lý ngay** (top 3 `getAttentionItems`; pill `Gấp`/`Cao`/`Chú ý`; bấm → mở dashboard); cột phải gồm **Radar điểm số** (tối đa 2 đầu điểm thấp nhất; thanh màu; bấm → chi tiết môn) và **Nhịp tuần này** (biểu đồ cột 7 ngày, tổng tuần / mục tiêu; cột hôm nay được tô; `title` từng ngày).
-- **Footer**: **Đăng nhập / Đồng bộ UTH** + **Mở bảng điều khiển**.
+1. **Header** (`.island-top`, vùng kéo, `title="Giữ và kéo để di chuyển"`): avatar Tú 36 px + **DuDu × UTH** + nhãn nguồn (màu cảnh báo nếu partial); bên phải logo UTH, grip, nút mở rộng (`aria-label="Mở rộng DuDu × UTH"`).
+2. **Thẻ việc tiếp theo** (`nextAction = attention[0]`): kicker **“Quá hạn · …” / “Sắp đến hạn · …” / “Ôn lại điểm yếu”** + pill `Gấp/Cao/Chú ý`; tiêu đề, môn + detail (trừ low-score); 3 nút: **Mở bài** (nếu item có `url`), **Xem điểm** (low-score không url), **Xem chi tiết**; **Hoãn 1h**; **Xong**. Không có việc → “Đang rảnh / Không còn việc gấp!” + nút **Tối nay học gì?**.
+3. **3 chỉ số** (`.island-metrics-compact`): **Điểm TB tạm tính** (`gpa10`/10 + `x/y môn có điểm`), **Nhịp tuần** (`6g40` / `8g mục tiêu`), **Chuỗi học** (`N ngày`). Không có Tín chỉ ở bản gọn; không còn Sức khoẻ/GPA hero.
+4. **Quick links**: **Tối nay học gì?** → `#/tonight`; bên phải: nếu `partial` → nút “Điểm HH:mm · Lịch cập nhật/chưa cập nhật” (mở Cài đặt); nếu có `changes` → “N thay đổi mới” (mở Tổng quan); còn lại → “N quá hạn cần xử lý” / “N việc sắp tới”.
+5. **Footer**: **Bảng điều khiển** (primary → `#/overview`) + **Đăng nhập/Đồng bộ UTH** (ghost, `busy` → “Đang xử lý…”).
 
-**Hành vi & trạng thái**
-- `notice` (đặt ngoài hai state, trong `.island-shell`): thông báo “Đang đọc dữ liệu từ UTH…”, kết quả sync/lỗi; tự ẩn sau 4,4 giây; `role="status"`; ẩn khi thu gọn.
-- `Escape` → thu gọn. `dudu:command`: `'toggle-island'` đổi state; `'collapse-island'` thu gọn; `'sync'` mở rộng (nếu đang gọn) rồi chạy hành động chính.
-- `openDashboard(hash)`: gọi `window.dudu?.island.openDashboard(hash)`; nếu không có bridge (xem thử web) → `window.location.href = './index.html' + hash`.
-- `hrefForItem`: `grades` → `#/grades`; có `courseId` → `#/courses/:id`; còn lại `#/calendar`.
-- Nguồn dữ liệu: `sourceLabel = 'Đã đồng bộ' | 'Dữ liệu minh hoạ'`; nút chính luôn là **Đăng nhập UTH** khi demo hoặc `needsLogin`, ngược lại **Đồng bộ UTH**.
-- Nhắc deadline: xem mục 11 (`source === 'uth'`).
-- **Chế độ xem thử web:** khi không có `window.dudu`, `<html>` được thêm `web-preview` và `is-compact` (khi gọn); CSS `html.web-preview` căn giữa khung 480 × 480 (gọn: 360 × 360) trong padding 20 px để chụp ảnh/preview; `openDashboard` fallback sang `./index.html#/...`; nút sync/login báo “chỉ có trong ứng dụng desktop”.
-- **CSS/kéo:** `.island-top` và `.island-head` có `-webkit-app-region: drag`; nút/icon tương tác có `no-drag`. Nền vỏ dùng gradient obsidian + cobalt + mint, viền sáng mảnh, bóng đổ; `@media (prefers-reduced-motion: reduce)` tắt animation; focus-visible viền sáng 2 px.
+**Chi tiết — 480 × 480** (`.island-detail`): header (avatar 40 px, logo UTH, nút thu gọn `aria-label="Thu gọn DuDu × UTH"`); **dòng Hai nguồn** khi `snapshot.sync` có: `Điểm cập nhật HH:mm` · `Lịch cập nhật HH:mm` / `chưa cập nhật`; nếu partial thêm **“Giữ dữ liệu cũ cho phần lỗi”** + nút **Xem chi tiết**; nếu có changes → nút “N thay đổi mới”; **thẻ việc tiếp theo** (như gọn); **4 chỉ số**: Điểm TB tạm tính, **Tín chỉ** (`credits/creditsGoal`; sub “ước tính — sửa trong Cài đặt” hoặc “đã xác nhận”), Nhịp tuần, Chuỗi học; **Việc ưu tiên** = `attention.slice(1, 4)` (không lặp việc hero; mỗi dòng bấm mở đúng môn/bài/điểm; rỗng → “Hết việc gấp rồi — giỏi quá!”); **Điểm cần theo dõi** = các đầu điểm dưới ngưỡng (trừ mục đang là việc hero) tối đa 2, bấm → chi tiết môn; **card Tối nay học gì?**; footer 2 nút.
 
-## 7. Dashboard
+**Quick actions & Hoàn tác (`markAttention`)**
 
-`index.html` → `src/main.tsx` (bọc `ErrorBoundary`) → `src/App.tsx`; `src/screens/*`; `src/components/*`; `src/styles.css`.
+- `done`: `handled[item.id] = now`; xoá khỏi `snoozed`; nếu `item.taskId` → task đó `completed = true`; notice “Đã đánh dấu xử lý — việc này sẽ không nhắc nữa.” + **Hoàn tác**.
+- `snooze`: `snoozed[item.id] = now + 60 phút`; xoá khỏi `handled`; notice “Đã hoãn nhắc 1 giờ. Việc vẫn còn trong Lịch.” + **Hoàn tác**.
+- `undo` **(đã sửa v2.1):** **không** khôi phục toàn bộ snapshot; `AttentionUndo` chỉ lưu `{ itemId, handled?, snoozed?, taskId?, taskCompleted? }` của riêng việc vừa thao tác và áp ngược đúng các khoá đó lên **snapshot hiện tại** + `saveSnapshot` + notice “Đã hoàn tác.” — điểm mới/tín chỉ/đồng bộ nền xảy ra trong lúc toast mở **không bị ghi đè**. Notice có undo hiện 7 giây; không undo 4,4 giây.
+- Ghi chú: với đầu điểm, “Xong” chỉ ẩn khỏi ưu tiên/nhắc — không đặt `graded`/`missing`; với task, `completed` cũng làm task chuyển sang tab **Đã xong** ở Lịch. Dismissals được merge dọn khi id không còn sau đồng bộ.
 
-**Định tuyến hash** (`src/lib/routes.ts`, không dùng thư viện router). `App.tsx` nghe `hashchange`, đặt `document.title = "<view> · DuDu x UTH"`, cuộn lên đầu.
+**Hành vi khác**
+
+- `Escape` → thu gọn; `dudu:command`: `'toggle-island'` đổi state; `'collapse-island'` thu gọn; `'sync'` mở rộng (nếu gọn) rồi chạy hành động chính.
+- `openItem(item)`: có `item.url` → `window.dudu.openExternal(url)` (whitelist UTH) hoặc `window.open` khi web preview; không có → `openDashboard(hrefForItem)` (`#/grades` / `#/courses/:id` / `#/calendar`).
+- `openDashboard(hash)`: `window.dudu?.island.openDashboard(hash)`; không có bridge → `./index.html + hash`.
+- **Chế độ preview web:** thêm `web-preview` + `is-compact` trên `<html>`; CSS căn giữa khung 480×480 (gọn 360×360) trong padding; ảnh screenshot 400×400 / 520×520.
+- **CSS/kéo:** `.island-top` + `.island-head` có `-webkit-app-region: drag`; nút `no-drag`; theme token mới (`--island-green #123d32`, `--island-lime #ddf0af`, `--island-mint #e4f3e8`, `--island-peach #fbe5d6`…); `prefers-reduced-motion` tắt animation.
+- **Animation bounds** ở main: xem mục 2.1 (220 ms, giữ mép trái + tâm dọc; anchor không đổi nếu không kéo).
+
+## 8. Dashboard v2 & Cài đặt
+
+`index.html` → `src/main.tsx` (nạp `styles.css` + `v2.css`, bọc `ErrorBoundary`) → `src/App.tsx`. Hash routes (`src/lib/routes.ts`):
 
 | Hash | View | Thành phần |
 | --- | --- | --- |
 | `#/overview` (hoặc rỗng) | `overview` | `Dashboard` |
-| `#/courses` | `courses` | `Courses` |
-| `#/courses/:courseId` | `course` | `CourseDetail` |
+| `#/tonight` | `tonight` | `Tonight` — **mới v2** |
+| `#/courses` / `#/courses/:id` | `courses` / `course` | `Courses` / `CourseDetail` |
 | `#/grades` | `grades` | `Grades` |
 | `#/calendar` | `calendar` | `CalendarPage` |
 | `#/planner` | `planner` | `Planner` |
-| `#/settings` | `settings` | `Settings` |
+| `#/settings` | `settings` | `SettingsScreen` |
 
-- Điều hướng dùng `<a href="#/...">`; hash an toàn trong `dudu://app/index.html`.
-- Data đi xuống qua props; `onUpdateSnapshot`/`notify` đi lên từ `CalendarPage`, `Settings`; `Planner` nhận `onSetTargetGpa`.
-- **Command palette** (`Ctrl/⌘ K`): tìm không dấu trên tên môn, mã lớp, giảng viên, tên đầu điểm, deadline; `Enter` mở kết quả đầu tiên; tối đa 14 kết quả.
-- **Modal “Cần chú ý”** (chuông): `getAttentionItems`, tối đa 6. **Modal đồng bộ** khi bản web bấm Đồng bộ (`not-desktop`); **modal đăng nhập** khi `need-login`.
-- **ErrorBoundary**: lỗi render → màn hình lỗi + “Tải lại giao diện” / “Khôi phục dữ liệu mẫu” (xoá snapshot, kịch bản GPA, mốc nhắc rồi reload).
-- `DemoBadge` hiện khi `snapshot.source === 'demo'`; sidebar hiện trạng thái đồng bộ tương đối.
-- `Dashboard`: 4 KPI (`Sức khoẻ`, `GPA dự kiến`, `Tín chỉ tích luỹ`, `Cần chú ý`), “Cần xử lý ngay”, lưới môn, radar, nhịp học (cột “Đã ghi”/“Kế hoạch”), nút **+ Ghi 25 phút** (`onLogStudy(25)`), CTA Planner (mục tiêu gợi ý `min(10, max(targetGpa, gpa + 0.2))`).
-- `CalendarPage`: dải tuần (đếm việc chưa xong), “Cần xử lý ngay” theo `getAttentionItems` lọc `deadline|missing`; **4 tab**: **Sắp tới** (`dueAt ≥ now` hoặc không hạn), **Quá hạn** (`dueAt < now`), **Tất cả** (việc chưa xong), **Đã xong** (các `snapshot.tasks` có `completed: true` — kể cả việc UTH, có `id: task-<id>`). Tick trên việc tự thêm/UTH → `completed`; `toggleTask` đọc trạng thái cũ để toast phân biệt **“Đã đánh dấu xong việc này.”** / **“Đã mở lại việc này.”**; việc UTH trùng id giữ dấu đã xong khi đồng bộ lại. Task quá hạn vẫn là `kind: 'deadline'` (không suy thành `missing`).
-- `CourseDetail`: bảng đầu điểm; trạng thái `Quá hạn chưa có điểm` (dueAt đã qua, chưa chấm, không phải `missing`), `Chưa nộp` (chỉ `missing`), `Sắp tới`, `Chưa diễn ra`; kế hoạch kéo điểm; lịch môn.
-- `Grades`: KPI; “Cần cải thiện”; bảng đầu điểm; chưa có điểm nhưng quá hạn → nhãn “Quá hạn chưa có điểm”; `missing` → “Chưa nộp”; còn lại “Chưa có điểm”.
-- `Planner`: kịch bản GPA (mục 8.5).
-- `Settings`: cài đặt mục tiêu; **Kết nối UTH** (Đăng nhập / Đồng bộ / Đăng xuất — nút Đăng xuất luôn hiển thị; bản web báo “chỉ có trong ứng dụng desktop”); hướng dẫn dùng app; cảnh báo; xuất/nhập JSON; khôi phục mẫu (có xác nhận, xoá `dudu.planner.v1` + `dudu.notified.v1`); link GitHub/Figma.
-- Toast tự ẩn sau 4,6 giây.
+- **Sidebar** (`Navigation.tsx`): brand avatar + **DuDu × UTH** + “Góc học tập”; 6 mục: Tổng quan, **Tối nay học gì**, Môn học, Điểm số (chấm đỏ nếu có điểm dưới ngưỡng), Lịch & deadline, Mục tiêu GPA; divider; Cài đặt. Mobile: 5 mục chính (bỏ Tối nay) + **Tôi**. Topbar: tiêu đề + ngày + tìm kiếm + **Đăng nhập/Đồng bộ UTH** + chuông + avatar.
+- **Tổng quan (`Dashboard.tsx`):** hero xanh rừng: chip nguồn (`Dữ liệu minh hoạ` / `Đã đồng bộ UTH` / **`Đồng bộ một phần`**) + chip việc gấp; lời chào **“{greeting}, {Tú} ơi!”** (`Khuya rồi` <5h, `Chào buổi sáng` <11, `Chào buổi trưa` <14, `Chào buổi chiều` <18, `Tối rồi` ≥18); meta ngày · học kỳ · `x/y môn có điểm`; câu nhắc việc tiếp theo; CTA **Xem bài tập / Xem điểm yếu / Tối nay học gì?** + **Tối nay học gì?**; avatar sticker 176 px + vòng trang trí. Dưới hero: **banner vàng “Lần đồng bộ gần nhất chỉ đọc được một phần”** (nếu partial, `x/y môn`, lịch, số cảnh báo, link Cài đặt); **panel “Có gì mới trên UTH?”** (nếu `sync.changes`; tối đa 4 + “và N thay đổi khác” + link); 4 KPI: **Sức khỏe học kỳ (tham khảo)** — sub kèm `x/y môn có điểm`, `—`/“Chưa có điểm” khi chưa có GPA, có tooltip + nhãn “tham khảo”; **Điểm TB tạm tính** (mục tiêu, delta, `x/y môn có điểm`); **Tín chỉ tích luỹ** (nút **Sửa** → Cài đặt; “· tín chỉ ước tính”); **Cần chú ý**; **Việc ưu tiên** (top 3 `getAttentionItems`; mỗi môn 1 điểm yếu); **Điểm cần theo dõi** (tối đa 3 **`getWeakestLowAssessments`** — mỗi môn lấy đầu điểm yếu nhất); lưới môn; **Nhịp học tuần này** (+ **Ghi 25 phút**); CTA Planner. Footer: “Dữ liệu nằm trên máy bạn…”; tín chỉ ước tính nhắc sửa; trạng thái 2 nguồn (`Điểm cập nhật … · Lịch …`) hoặc thời điểm sync.
+- **Tối nay học gì** (`Tonight.tsx`): mục 10.
+- **Môn học / Chi tiết môn / Điểm số:** giữ v1; `CourseDetail`/`Grades` có nhãn “Quá hạn chưa có điểm”; `Grades` dùng **`getWeakestLowAssessments`** cho KPI **“Môn có điểm yếu”** (số môn; sub ghi tổng `allLows.length` đầu điểm dưới ngưỡng), panel **“Cần cải thiện”** (mỗi môn 1 đầu điểm yếu nhất) và **`getLowAssessments`** (weight > 0, đầy đủ mọi đầu điểm) cho bộ lọc **“Dưới ngưỡng”** + đếm `allLows.length`; CourseDetail mốc B+/A−/A, slider, giả định 8.25.
+- **Lịch & deadline:** 4 tab Sắp tới / Quá hạn / Tất cả / Đã xong; `allItems = getAttentionItems(snapshot, now, { ignoreDismissals: true })` → **việc đã Hoãn/Xong vẫn hiện trong Lịch**; `toggleTask` đọc trạng thái cũ → toast “Đã đánh dấu xong việc này.” hoặc “Đã mở lại việc này.”; việc UTH trùng id giữ `completed`.
+- **Mục tiêu GPA:** Planner như v1; dùng tín chỉ đã sửa; lưu `dudu.planner.v1`; “Đặt làm mục tiêu” → `settings.targetGpa`.
+- **Cài đặt (`Settings.tsx`):** Mục tiêu học kỳ (GPA mục tiêu, giờ/tuần, ngưỡng, nhắc deadline); **Tín chỉ môn học** — tổng hiện tại + **mục tiêu tín chỉ** 1–200 + input từng môn 0–20 (bước 0.5), lưu ngay vào snapshot, đặt `creditsEstimated=false`; **Kết nối UTH** — trạng thái (`Đã kết nối UTH` / `Đồng bộ một phần — dữ liệu cũ vẫn được giữ` / `Đang dùng dữ liệu minh hoạ`), **Mở cửa sổ UTH**, **Đồng bộ UTH**, **Đăng xuất UTH**; khối **Tài khoản UTH** (chỉ desktop): trạng thái đã lưu/chưa lưu + username, nút **Nhập tài khoản / Đổi tài khoản**, form `Tài khoản UTH` + `Mật khẩu` + checkbox **Ghi nhớ đăng nhập** (mặc định bật) + **Đăng nhập & đồng bộ**; thông báo lưu chỉ đúng khi `result.saved && info.hasSaved`; khối **Trạng thái từng nguồn** (Điểm: giờ + `x/y môn có dữ liệu điểm` + `z môn chưa có bảng điểm` + n môn lỗi, với `z = coursesTotal − coursesUpdated − coursesFailed`; Lịch: giờ/chưa cập nhật — giữ deadline UTH cũ); hướng dẫn `npm install → npm start`; warnings; **Dữ liệu của bạn**: Xuất JSON, Nhập JSON, Khôi phục dữ liệu mẫu (xoá planner + notified + đặt `dudu.demoPinned.v1`); thông tin lưu trữ; link GitHub/Figma.
+- **Command palette** (`Ctrl/⌘ K`): tìm môn/đầu điểm/deadline; tối đa 14; `Enter` mở. **Modal “Cần chú ý”**: top 6 `getAttentionItems` (đã áp dismissals). **ErrorBoundary**: tải lại / khôi phục mẫu (cũng đặt `dudu.demoPinned.v1`).
+- Toast dashboard tự ẩn 4,6 giây.
 
-## 8. Logic học vụ (analytics)
+## 9. Ưu tiên, dismissals & nhắc deadline
 
-Toàn bộ trong [`src/lib/analytics.ts`](../src/lib/analytics.ts) (định dạng ngày ở `date.ts`). Màn hình không tự tính lại.
+### 9.1 `getAttentionItems(snapshot, now, { ignoreDismissals? })`
 
-### 8.1 Điểm đầu điểm & trạng thái môn
+Nguồn item:
 
-- `assessmentScore10(a)` — `score / maxScore × 10`, kẹp `[0, 10]`; `score == null` → `null`.
-- `courseStats(course, threshold)`:
-  - `gradedWeight` = tổng trọng số đầu điểm có điểm; `totalWeight` = tổng trọng số; `remainingWeight = totalWeight − gradedWeight`.
-  - `score` = `course.currentScore` nếu có, ngược lại **bình quân gia quyền theo trọng số** của các đầu điểm đã chấm. Điểm chưa chấm không bị coi là 0.
-  - `progress` = `course.progress` nếu có, ngược lại `round(gradedWeight / totalWeight × 100)`.
-  - `nextAssessment` = đầu điểm chưa có điểm, có `dueAt`, sớm nhất.
-  - `status` (dùng `round1(score)`): có đầu điểm `status === 'missing'` → `risk`; chưa có điểm → `none`; `< threshold − 0.2` → `risk`; `< threshold + 0.5` → `watch`; còn lại → `good`. Ngưỡng mặc định 8.0: `< 7.8` nguy cơ, `7.8–8.4` theo dõi, `≥ 8.5` ổn.
-- `statsMap(snapshot)` — map `courseId → CourseStats` theo `settings.lowGradeThreshold`.
+- **Đầu điểm chưa chấm có `dueAt`:** `kind = status === 'missing' ? 'missing' : 'deadline'` (quá hạn chỉ suy từ thời gian **không** thành `missing`); `priority`: quá hạn hoặc ≤ 24h → `urgent`; ≤ 72h → `high`; còn lại `medium`; quá hạn → detail “Quá hạn chưa có điểm · trọng số …” (weight 0 → “không tính trọng số”); có `url` nếu assessment có.
+- **Đầu điểm `missing` không có `dueAt`:** `kind: 'missing'`, `urgent`, “Chưa nộp · trọng số …”.
+- **Điểm yếu:** với **mỗi môn**, chọn **một** đầu điểm đã chấm, **có `weight > 0`**, điểm `< threshold` thấp nhất (`weakestLow`) → `kind: 'low-score'`, `priority: high` nếu `< threshold − 1` else `medium`, title “{tên} chỉ đạt {score}/10”. Đầu điểm trọng số 0 không kéo GPA/không vào Radar nên cũng không được chiếm suất “điểm yếu nhất môn” (đồng bộ với `getLowAssessments`/`getWeakestLowAssessments`).
+- **Task chưa xong:** `kind: 'deadline'`; quá hạn hoặc ≤ 24h → `urgent`; ≤ 72h → `high`; còn lại `medium`; `taskId` để “Xong” đặt completed; `url` nếu có.
+- `handled`/`snoozed` (trừ khi `ignoreDismissals`): id trong `handled` bị loại; `snoozed[id]` bị loại khi `Date.parse(until) > now`.
 
-### 8.2 GPA
+**Xếp hạng `actionBucket`** (v2 — ưu tiên việc còn cứu được):
 
-- `computeGpa(snapshot, map)` — bình quân **có trọng số tín chỉ** trên các môn có `credits > 0` và `score != null`; `gpa10 = round1(Σ score×credits / Σ credits)`; trả kèm `credits`, `creditsWithScore`, `scoredCourses`.
-- `gpa4 = scale10To4(gpa10)` — bảng tham khảo: `≥9.0 → 4.0`, `≥8.5 → 3.7`, `≥8.0 → 3.5`, `≥7.0 → 3.0`, `≥6.5 → 2.5`, `≥6.0 → 2.0`, `≥5.5 → 1.5`, `≥5.0 → 1.0`, `≥4.0 → 0.7`, còn lại `0.0`. **Không phải quy chế chính thức của UTH.**
-- Dữ liệu UTH: mọi môn tạm `credits = 1` + `creditsEstimated = true` → GPA thực chất là bình quân đều các môn cho tới khi có tín chỉ thật; widget hiển thị dấu `*`/“ước tính”, thẻ môn hiển thị “(ước tính)”.
-- Demo ở mốc 22/12/2026 21:44 +07: GPA 8.4 trên 18 tín chỉ, mục tiêu 8.2 (test cố định).
+| Bucket | Loại |
+| --- | --- |
+| 0 | Việc có hạn **còn ≤ 24 giờ** |
+| 1 | Hạn **> 24 giờ và ≤ 72 giờ** |
+| 2 | Quá hạn, hoặc item không có `dueAt` (vd missing không hạn) |
+| 3 | `low-score` (điểm yếu) |
+| 4 | Hạn xa > 72 giờ |
 
-### 8.3 Sức khoẻ, radar & việc ưu tiên
+Trong cùng bucket: `urgent → high → medium → low`, rồi `dueAt` tăng dần, rồi `id`. Nhờ vậy **ba việc quá hạn không chiếm suất của một bài còn 2 giờ** (test `v2.test.ts`).
 
-- `computeHealth(snapshot, now)` — chưa có GPA → `0` (nhưng UI **không hiển thị 0**: Dashboard hiện `—` + “Chưa có điểm”, widget hiện “Chưa có điểm”). `penalty = số đầu điểm status missing + số task chưa xong đã quá hạn`. `health = clamp(round(gpa10×10 + (penalty === 0 ? 2 : −4×penalty)), 0, 100)`. Demo: `84 + 2 = 86`. Chỉ số nội bộ, không phải thang chính thức. Đầu điểm quá hạn nhưng không khai báo `missing` **không** bị trừ ở đây.
-- `getLowAssessments(snapshot)` — đầu điểm **có `weight > 0`**, đã chấm, có điểm `/10` `< threshold`, tăng dần; dùng cho **Radar điểm số**, “Cần cải thiện”, badge chấm đỏ ở sidebar, radar + KPI “Dưới ngưỡng” trên widget. Đầu điểm trọng số 0 không kéo GPA nên bị bỏ khỏi radar.
-- `getAttentionItems(snapshot, now)` — gộp:
-  - đầu điểm chưa chấm có `dueAt`: quá hạn hoặc `≤ 24h` → `urgent`; `≤ 72h` → `high`; còn lại → `medium`; **`kind = assessment.status === 'missing' ? 'missing' : 'deadline'`** (quá hạn chỉ suy từ thời gian **không** thành `missing`). Quá hạn → `detail` “Quá hạn chưa có điểm · trọng số X%” (hoặc “không tính trọng số”), `meta` từ `formatDue` (“Quá hạn N giờ/ngày”).
-  - đầu điểm `status: 'missing'` không có `dueAt` → `kind: 'missing'`, `urgent`, “Chưa nộp · trọng số X%”.
-  - đầu điểm đã chấm dưới ngưỡng → `low-score`: `high` nếu `< threshold − 1`, còn lại `medium`.
-  - task chưa xong: **`kind: 'deadline'`**; quá hạn hoặc `≤ 24h` → `urgent`; `≤ 72h` → `high`; còn lại → `medium`; `meta` “Quá hạn …” nếu đã qua.
-  - Sắp xếp: `urgent → high → medium → low`, rồi `dueAt` tăng dần, rồi `id`.
-- `upcomingAssessments`, `upcomingDeadlines` — tập con tiện dụng; dashboard lấy top 3, `CalendarPage` lọc `deadline`/`missing`, widget lấy top 3.
-- `averageNeededForTarget(course, target)` — điểm trung bình cần đạt ở phần trọng số còn lại: `(target × totalWeight − score × gradedWeight) / remainingWeight`, kẹp `[0,10]`; `null` nếu không còn trọng số / chưa có điểm. Ví dụ test: Mạch điện tử (score 7.6, đã chấm 50%, còn 50%) cần **8.4** ở phần còn lại để đạt 8.0.
+### 9.2 Dismissals trên widget
 
-### 8.4 Kế hoạch kéo điểm (CourseDetail)
+`markAttention` (mục 7) ghi `snapshot.attention.handled/snoozed` (ISO); `undo` chỉ áp ngược đúng `handled`/`snoozed`/`task.completed` của item vừa thao tác trên snapshot hiện tại (không rollback toàn bộ). `getAttentionItems` mặc định áp dismissals — widget, hero/Việc ưu tiên của Dashboard, modal “Cần chú ý”, Tonight, reminders đều bỏ qua việc đã Xong/Hoãn. **Riêng `CalendarPage` truyền `{ ignoreDismissals: true }`** (rồi lọc `deadline|missing`) nên việc đã Hoãn/Xong **vẫn hiện đầy đủ trong Lịch**; với task, `completed=true` do “Xong” đặt vẫn chuyển nó sang tab **Đã xong**. `mergeUthPayload` dọn id không còn hợp lệ. `attention` được validate bởi `isSnapshot` (map id → ngày hợp lệ).
 
-`focus` = đầu điểm có trọng số, chưa chấm, sớm nhất; các đầu điểm còn lại giả định **8.25/10** (`otherAssumed`):
+### 9.3 Nhắc deadline (`IslandApp.tsx`)
 
-```text
-earned   = score × gradedWeight
-required = (target × totalWeight − earned − 8.25 × otherWeight) / focus.weight
-forecast = (earned + assumedFocus × focus.weight + 8.25 × otherWeight) / totalWeight
-```
+- Chỉ chạy khi có `window.dudu?.notify`, `settings.reminders` và **`snapshot.source === 'uth'`**. Chạy ngay khi effect (snapshot) chạy + mỗi 60 giây.
+- `urgent` = `getAttentionItems(snapshot, now)` lọc `priority === 'urgent'`, có `dueAt`, **không** phải `low-score` (đã áp dismissals).
+- **V2 sửa lỗi “3 việc cũ chặn việc mới”:** lọc `fresh = urgent.filter(now − notified[id] ≥ 12h)` **trước**, rồi mới `fresh.slice(0, 3)`; gửi `window.dudu.notify({ title: 'DuDu × UTH · sắp tới hạn', body })`; ghi `dudu.notified.v1`; không tự dọn mốc cũ.
+- Main: `Notification` (`icon128.png`), click → `openDashboard('#/calendar')`.
 
-- Mốc mục tiêu: B+ 7.5, A− 8.0, A 8.5 (nhãn minh hoạ; app không hiển thị quy đổi chữ điểm chính thức).
-- Slider 0–10 (bước 0.1) điều chỉnh `assumedFocus`; `required` tạo câu “Cần 8.5 ở Giữa kỳ 2 để đạt 8.0”; nếu `required > 10` hiển thị “cần nhiều hơn 10.0”.
-- Đổi mốc mục tiêu → slider đặt lại về mức cần thiết. Là mô phỏng, không ghi đè điểm thật.
-- Không còn đầu điểm có trọng số → ghi chú thay cho slider.
+## 10. “Tối nay học gì?” — Tonight planner
 
-### 8.5 GPA Planner
+`src/lib/studyPlan.ts` (thuần) + `src/screens/Tonight.tsx` (UI, route `#/tonight`, nav **Tối nay học gì**). Không lưu vào snapshot; tính lại theo thời điểm mở trang (memo phụ thuộc `snapshot.syncedAt`, `available`) và áp dismissals qua `getAttentionItems`.
 
-- `projected = Σ(scores[course] × credits) / Σ credits` trên thanh trượt (bỏ môn `credits ≤ 0`).
-- Điểm gợi ý ban đầu: môn `>0` và `<8.5` cộng `0.4`; `8.5–9.5` cộng `0.1`; kẹp `[0,10]`.
-- Mốc kịch bản: `[8.0, 8.5, 8.9]`; mục tiêu mặc định `min(10, max(8.0, round1(gpa + 0.5)))` (demo: 8.9); nạp lại kịch bản đã lưu nếu có.
-- `gap = target − gpa10` (so với hiện tại); `missingToTarget = target − projected`; gợi ý môn nhiều tín chỉ nhất; tăng 1 điểm ở môn đó đóng góp `credits / totalCredits` vào GPA.
-- **Lưu kịch bản** → `localStorage['dudu.planner.v1'] = { target, scores, savedAt }`; **Đặt làm mục tiêu** → `settings.targetGpa` (đi qua snapshot). “Đặt lại” → slider về điểm hiện tại. Trạng thái `Chưa lưu` / `Đã lưu trên thiết bị`.
-- Lưu ý: kịch bản **không** nằm trong snapshot JSON; nhập JSON không khôi phục kịch bản; “Khôi phục dữ liệu mẫu” xoá kịch bản.
+**`buildTonightPlan(snapshot, now, availableMinutes)`**
 
-### 8.6 Nhịp học
+1. `available` = kẹp `[15, 600]`, làm tròn 5 phút. `buffer` = `min(20, max(5, round(available × 0.17 / 5) × 5))` (17%, bước 5). `usable = available − buffer`.
+2. **Ứng viên:** `getAttentionItems(snapshot, now)` có `dueAt` hoặc `low-score` (việc không hạn, không phải điểm yếu → không vào kế hoạch); `toCandidate`: low-score → title “Ôn lại {tên}”, reason “Điểm X/10 — nên ôn lại”, 25′; việc có hạn → reason = `meta` (“Còn 2 giờ”, “Quá hạn 1 ngày”…).
+3. **Ước lượng thời lượng** (`estimateStudyMinutes` — thô, chỉ là gợi ý): điểm yếu 25′; có “đăng ký/groupselect” 20′; “bài tập nhóm/thuyết trình/đồ án/báo cáo/project” 50′; “thi/cuối kỳ/giữa kỳ/kiểm tra/quiz” 40′; còn lại 30′.
+4. **Thứ tự planner:** hạn còn 0–24h → 0; `low-score` → 1; 24–72h → 2; quá hạn hoặc không hạn → 3; hạn xa → 4; rồi priority, rồi `dueAt`, rồi `id`.
+5. **Xếp block:** với từng ứng viên: nếu `remaining < 15` → **deferred**; nếu thời lượng vừa `remaining` → block đủ; nếu dài hơn → cắt `floor(remaining / 5) × 5` (nếu ≥ 15) thành block “**… — làm trước một phần**”, reason thêm “· còn lại làm tiếp sau”, **và thêm một mục deferred `{ id: item.id + '-rest', title: '… — phần còn lại', minutes: leftover }`**; **không dừng vòng lặp** → mọi việc sau cũng vào **deferred** (nên `deferred` phản ánh đủ phần phải dời, kể cả phần còn lại của block bị cắt). Thêm block **buffer** (“Dự phòng & nghỉ”, lý do “Để thở, hoặc bù nếu bài lâu hơn dự kiến”). `plannedMinutes` = tổng block không phải buffer; `totalDemandMinutes` = tổng thời lượng mọi ứng viên; `message` theo `deferred`/`totalDemand`/`available` (rỗng, vừa đủ, hay “Có khoảng X phút việc mà tối nay chỉ có Y phút…”).
+6. **Demo ở mốc 22/12/2026 21:44, chọn 90′:** buffer 15, usable 75 → **50′ “Nộp bài tập nhóm”** + **25′ “Ôn lại Giữa kỳ 1”** + **15′ dự phòng**; các việc còn lại vào deferred (tổng cầu 460′). **Chọn 30′:** buffer 5, usable 25 → block đầu **25′** “Nộp bài tập nhóm — làm trước một phần”; `deferred` gồm **“Nộp bài tập nhóm — phần còn lại” 25′** + mọi việc sau; `plannedMinutes = 25`, `bufferMinutes = 5`; `deferred` không rỗng nên không còn thông điệp “vừa đủ” ảo (message nêu tổng cầu > 30 phút).
 
-- `getWeekStudy(snapshot, now)` — 7 ngày từ Thứ Hai (`startOfWeek`), khóa ngày địa phương (`localDateKey`); trả `minutes`, tổng tuần, vị trí hôm nay. Dashboard vẽ cột “Đã ghi” và cột nhạt “Kế hoạch” cho ngày tương lai chưa có log (`plannedPerDay = max(20, round(goal/7/5)×5)`); widget vẽ 7 cột, cột hôm nay tô sáng. Demo: tuần 21–27/12/2026, tổng 400 phút (150 + 250), streak 3.
-- `getStudyStreak` — đếm ngày liên tiếp có phút học; hôm nay chưa ghi thì bắt đầu từ hôm qua.
-- `addStudyMinutes(log, now, minutes)` — cộng dồn vào hôm nay (hoặc thêm mới), sắp theo ngày. UI hiện chỉ có nút **+ Ghi 25 phút**.
-- Thời gian hiển thị dùng múi giờ `Asia/Ho_Chi_Minh`; khóa ngày nhật ký dùng giờ địa phương của máy.
+**UI (`Tonight.tsx`)**: tiêu đề “Tối nay học gì?” + lời chào; 4 nút 30/60/90/120 phút (mặc định **90**, `aria-pressed`); tổng kết `planned / buffer / số việc` + thông điệp; danh sách block có **giờ bắt đầu** (`now + startOffsetMinutes`, `formatTimeVN`), thời lượng, kicker (`Hạn nộp` / `Ôn lại điểm yếu` / `Dự phòng`), tiêu đề, lý do, nút **Xem chi tiết** hoặc **Mở bài** (khi block có `url`); cột **Việc nên dời** (tối đa 8 + “và N việc khác”, kèm lý do và phút); **thanh tiến độ tuần** (`getWeekStudy` / mục tiêu); ghi chú “Cách DuDu xếp…” và “Ôn đều hơn là học bù”. Kế hoạch rỗng → gợi ý nghỉ; không có việc → “Không có deadline hay điểm yếu nào đang chờ…”.
 
-## 9. Đăng nhập & đồng bộ UTH (main process)
+## 11. “Có gì mới trên UTH?” — syncDiff
 
-Mã nguồn: [`electron/uth.ts`](../electron/uth.ts) + phần `loginUth`/IPC trong [`electron/main.ts`](../electron/main.ts). Main dùng `session.fromPartition('persist:uth')` cho cả cửa sổ đăng nhập và các request đọc dữ liệu.
+`src/lib/syncDiff.ts` → `buildSyncChanges(previous, next)` (gọi trong `mergeUthPayload` khi `report` + `previous.source === 'uth'`; **trả `[]` khi lần đầu demo → UTH**).
 
-### 9.1 Đăng nhập / đăng xuất
+- **Điểm:** so từng assessment mới với assessment cũ của cùng môn (khớp `id` hoặc tên đã chuẩn hoá bỏ dấu): có điểm mới `/10` (làm tròn 1 chữ số) → `grade-added`; điểm cũ & mới lệch `≥ 0.05` → `grade-changed` (text ghi “lên”/“xuống”).
+- **Hạn của đầu điểm:** chỉ xét đầu điểm **chưa có điểm** (cả cũ lẫn mới đều `null`): cũ/mới đều có `dueAt` và lệch `> 60 giây` → `deadline-moved`; chỉ mới có → `deadline-added`; chỉ cũ có → `deadline-removed`. Đầu điểm đã có điểm (cũ hoặc mới) **không** sinh báo hạn — tránh báo “mất hạn”/“hạn mới” ngược khi quiz vừa được chấm.
+- **Task UTH:** chỉ xét `id` bắt đầu `uth-event-`; bỏ qua task đã được đầu điểm đại diện (`representedByAssessment`: cùng môn, tên chuẩn hoá trùng, đầu điểm có `dueAt`/`score`/`graded`); còn lại: task mới/đổi hạn > 60s/mất → `deadline-added`/`deadline-moved`/`deadline-removed`.
+- **Môn:** môn mới → `course-added`; môn cũ không còn → `course-removed`.
+- Sắp theo `ORDER` (điểm mới → điểm đổi → hạn dời → hạn mới → hạn mất → môn mới → môn ẩn), khử trùng id, **tối đa 12**; lưu vào `snapshot.sync.changes`.
+- **UI:** Dashboard hiện panel **“Có gì mới trên UTH?”** (tối đa 4 + “và N thay đổi khác”, badge theo loại: Điểm mới/Điểm đổi/Hạn mới/Hạn dời/Hết hạn/Môn mới/Môn ẩn, link tới môn; link “Xem chi tiết” → Cài đặt); widget hiện **“N thay đổi mới”** (gọn) hoặc nút trong dòng Hai nguồn (chi tiết); thay đổi tồn tại tới lần sync kế tiếp.
 
-- `loginUth()`: nếu cửa sổ đăng nhập đang mở sẵn → focus và trả `cancelled` kèm thông báo; ngược lại gọi `hideIslandForWorkspace()` rồi mở `BrowserWindow` 1120 × 820 tại `https://courses.ut.edu.vn/login/index.php`, partition `persist:uth`, `sandbox`, không preload; lưu `loginResolver` để trả Promise.
-- `did-finish-load`: nếu URL không khớp `/login(/|\.php|$)/i` → `finishLoginIfSuccessful()`: gọi `checkUthAuth()` (`GET /my/courses.php`, không phải trang login) → nếu đăng nhập được: đặt `loginWin = null`, trả `{ ok: true, status: 'logged-in' }`, đóng cửa sổ; `App.tsx`/`IslandApp.tsx` tự gọi đồng bộ tiếp. Kiểm tra `loginWin === win` để tránh settle nhầm lượt.
-- Người dùng đóng cửa sổ: `closed` handler đặt `loginWin = null`, gọi `settleLogin({ ok: false, status: 'cancelled', message: 'Bạn đã đóng cửa sổ đăng nhập.' })` nếu promise còn treo, rồi `restoreIslandAfterWorkspace()`.
-- `logoutUth()`: `session.clearStorageData()` + `clearCache()` trên partition `persist:uth`; trả `{ ok, message }`. **Không** xoá snapshot/`localStorage` của app. Sau khi đăng xuất, snapshot vẫn `source: 'uth'` cho tới lần đồng bộ sau (khi đó cần đăng nhập lại).
-- `checkUthAuth()`: `GET /my/courses.php`; trả `!isLoginPage(page)`; lỗi mạng → `false`.
+## 12. Analytics & công thức
 
-### 9.2 `syncUth()` — các bước
+[`src/lib/analytics.ts`](../src/lib/analytics.ts) — hàm thuần; v2 giữ công thức v1 và thêm xếp hạng/dismissals/weakestLow:
 
-1. `GET /my/courses.php` bằng `uthFetch` (`session.fetch`, `credentials: 'include'`, timeout 25 giây).
-   - Nếu URL cuối là trang login hoặc HTML có `logintoken` / `id="login"` → trả `need-login` với thông báo.
-   - `readSesskey(html)` lấy `"sesskey":"…"`; thiếu → `need-login`.
-2. **Danh sách môn** (`resolveCourseLinks`): gọi Moodle AJAX `core_course_get_enrolled_courses_by_timeline_classification` với `{ classification: 'inprogress', limit: 100, offset: 0, sort: 'fullname' }`, rồi thử `'all'`.
-   - AJAX gọi `POST /lib/ajax/service.php?sesskey=…&info=<method>` với body `[{ index: 0, methodname, args }]`.
-   - Nếu phải dùng `all` → cảnh báo “Không xác định được học kỳ đang học…”.
-   - Nếu cả hai trả rỗng/lỗi → **fallback**: parse link `/course/view.php?id=…` từ HTML `/my/courses.php` (đã tải ở bước 1). Không có link nào → `error` “Không tìm thấy môn học nào…”.
-3. **Bảng điểm từng môn** (tuần tự): `GET /grade/report/user/index.php?id=<id>` → `parseGradeReport(parseDoc(html))` → `courseFromGradeReport({ ..., credits: 1 })`; đặt `creditsEstimated = true`, `shortName` từ `cleanCourseTitle`.
-   - Nếu báo cáo chuyển về trang login → `LoginRequiredError` → dừng và trả `need-login`.
-   - Môn lỗi khác (HTTP ≥ 400, timeout, parse…) → cảnh báo, bỏ qua môn đó. Môn không có dòng điểm → cảnh báo.
-4. Nếu không còn môn nào → `error`. Nếu `isUsableUthCourses(courses)` sai (không có đầu điểm nào) → `error` “giữ nguyên dữ liệu cũ để tránh ghi đè nhầm”. Sau đó **luôn** thêm cảnh báo “LMS không cung cấp số tín chỉ: mỗi môn đang được tạm tính 1 tín chỉ trong GPA.”
-5. **Lịch** (`getCalendarEvents`): `core_calendar_get_action_events_by_timesort` với `{ timesortfrom: now − 86 400, timesortto: now + 45×86 400, aftereventid: 0, limitnum: 100, limittononsuspendedevents: true }`; fallback `core_calendar_get_calendar_upcoming_view` `{ courseid: 0, categoryid: 0 }`; cả hai lỗi → cảnh báo, vẫn lưu điểm.
-6. **Gắn deadline & task**: `enrichAssessmentsWithEvents` và `tasksFromCalendarEvents(events)` dùng chung `isDeadlineCalendarEvent` (bỏ `eventtype: open`, `isactionevent=false`, module `course`/`category`/`user`); sau đó lọc bỏ task trùng tên + thời hạn với đầu điểm (tránh lặp trên lịch).
-7. **Học kỳ & hồ sơ**: `term` lấy từ tên môn đầu tiên (vd `HKI2627`); `termLabelFromCode` → “Học kỳ I · 2026–2027”; `profile = { term, termLabel, university: 'UTH' }` (không đọc tên sinh viên).
-8. Trả `DesktopSyncResult` `{ ok: true, status: 'synced', payload, message: 'Đã đồng bộ N môn từ UTH (M môn có điểm) · K cảnh báo nhỏ' }`.
+- `assessmentScore10(a)`: `score / maxScore × 10`, kẹp [0,10]; `score == null` → null.
+- `courseStats(course, threshold)`: `gradedWeight`/`totalWeight`/`remainingWeight`; `score = currentScore ?? bình quân gia quyền các đầu điểm đã chấm`; `progress`; `status`: `missing` → `risk`; chưa điểm → `none`; `< threshold − 0.2` → `risk`; `< threshold + 0.5` → `watch`; còn lại `good` (ngưỡng mặc định 8.0: <7.8 / 7.8–8.4 / ≥8.5; dùng `round1(score)`).
+- `computeGpa`: bình quân **có trọng số tín chỉ** trên môn `credits > 0` & có điểm (dùng tín chỉ đã sửa nếu có); `gpa10 = round1(Σ score×credits / Σ credits)`; `gpa4` = quy đổi tham khảo, làm tròn 2 chữ số; trả `credits`, `creditsWithScore`, `scoredCourses`.
+- `computeHealth(snapshot, now)`: `gpa10*10 + (penalty === 0 ? 2 : −4×penalty)`, kẹp 0–100; `penalty = số đầu điểm status missing + số task chưa xong quá hạn`; chưa có GPA → 0 (UI hiện `—`/“Chưa có điểm”); **chỉ là chỉ số tham khảo trên Dashboard**, không hiển thị trên widget.
+- `getLowAssessments`: **tất cả** đầu điểm `weight > 0`, đã chấm, `< threshold`, tăng dần — dùng cho bộ lọc **“Dưới ngưỡng”** ở Điểm số (đếm đủ mọi đầu điểm), badge sidebar, KPI “Dưới ngưỡng”, và làm đầu vào cho `getWeakestLowAssessments`.
+- `getWeakestLowAssessments` **(mới v2):** gộp `getLowAssessments` theo `courseId`, giữ đầu điểm điểm thấp nhất mỗi môn, tăng dần — dùng cho **Radar/“Điểm cần theo dõi” Dashboard**, **widget**, **“Cần cải thiện”** và KPI **“Môn có điểm yếu”** ở Điểm số. `getAttentionItems` cũng tự chọn weakest/môn (không phụ thuộc hàm này).
+- `getAttentionItems`: xem mục 9.1.
+- `averageNeededForTarget(course, target)`: `(target×totalWeight − score×gradedWeight) / remainingWeight`, kẹp [0,10]; demo Mạch điện tử cần 8.4 ở phần còn lại để đạt 8.0.
+- **Kế hoạch kéo điểm (CourseDetail):** `focus` = đầu điểm có trọng số, chưa chấm, sớm nhất; các đầu điểm còn lại giả định **8.25/10**: `required = (target×totalWeight − earned − 8.25×otherWeight)/focus.weight`; `forecast` tương tự; mốc B+ 7.5 / A− 8.0 / A 8.5; slider 0–10 bước 0.1; `required > 10` → “cần nhiều hơn 10.0”. Mô phỏng, không ghi đè điểm.
+- **GPA Planner:** `projected = Σ(scores×credits)/Σcredits`; gợi ý +0.4 (môn <8.5) / +0.1 (8.5–9.5); mốc 8.0/8.5/8.9; mục tiêu mặc định `min(10, max(8.0, round1(gpa+0.5)))`; “Lưu kịch bản” → `localStorage['dudu.planner.v1']`; “Đặt làm mục tiêu” → `settings.targetGpa`.
+- **Nhịp học:** `getWeekStudy` (7 ngày từ Thứ Hai, khóa ngày địa phương, tổng tuần, todayIndex — demo 21–27/12/2026 tổng 400′); `getStudyStreak` (hôm nay chưa ghi thì đếm từ hôm qua; demo 3); `addStudyMinutes` (cộng dồn hôm nay; UI +25′). `formatMinutesWords`, `formatDue`, `formatTimeVN`… dùng múi giờ `Asia/Ho_Chi_Minh`; `greetingFor` (v2): `<5` “Khuya rồi”, `<11` “Chào buổi sáng”, `<14` “Chào buổi trưa”, `<18` “Chào buổi chiều”, còn lại “Tối rồi”.
+- **Demo ở 22/12/2026 21:44 +07:** 6 môn / 18 tín chỉ; Điểm TB 8.4 (mục tiêu 8.2); Sức khoẻ 86; `6/6 môn có điểm`; 2 đầu điểm dưới ngưỡng (Mạch điện tử Giữa kỳ 1 6.5; Vật lý Chuyên cần 7.0); item ưu tiên đầu “Nộp bài tập nhóm”; tuần 6h40/8h; chuỗi 3 ngày.
 
-Lỗi tổng quát → `{ ok: false, status: 'error', message: 'Không đồng bộ được UTH: …' }`.
+## 13. Parser UTH
 
-### 9.3 Mạng, timeout & gộp request
+[`src/lib/uthParser.ts`](../src/lib/uthParser.ts) — thuần, chạy trong main với `linkedom`, test jsdom. V2 thêm `isDeadlineCalendarEvent` dùng chung, giữ các sửa lỗi v1:
 
-- `uthFetch(url, init)`: bọc `session.fetch` với `AbortController`; timeout **25 giây** (`UTH_REQUEST_TIMEOUT_MS = 25_000`); timeout → lỗi “UTH phản hồi quá lâu (quá 25 giây). Kiểm tra kết nối mạng rồi thử lại.”
-- `fetchPage`: `GET` với `credentials: 'include'`; `response.status >= 400` → ném lỗi “Máy chủ UTH phản hồi lỗi <status> khi mở <url>.”
-- `moodleAjax`: `POST` JSON; `status >= 400` → lỗi “Moodle AJAX phản hồi lỗi <status>.”; body không phải JSON → lỗi gợi ý phiên hết hạn; `result[0].error` → lỗi từ Moodle.
-- `ipcMain.handle('dudu:uth:sync')`: nếu chưa có `syncInFlight` thì gán `syncInFlight = syncUth().finally(() => { syncInFlight = null; })`; mọi lời gọi song song (từ widget/dashboard/tray) nhận cùng promise → không mở nhiều luồng fetch. Renderer cũng có cờ `busyRef` / `syncing`.
-- **Vì sao gọi UTH từ main?** Không phụ thuộc CORS/DOM của trang; dùng được `session` với cookie `persist:uth`; renderer không cần quyền mạng; login là cửa sổ trình duyệt thật. Đổi lại, main có quyền Node đầy đủ nên bề mặt tấn công lớn hơn — được giảm bởi renderer sandbox + preload whitelist + điều hướng hạn chế.
+| Hàm | Ghi chú |
+| --- | --- |
+| `parseGradeReport(doc)` | Tìm bảng tiêu đề có “trọng số”/“điểm”/“tỷ lệ” (ưu tiên bảng có “Mục điểm”); cột trọng số, điểm, khoảng, tỷ lệ, phản hồi, đóng góp; dòng “Tổng khóa học/Tổng hợp/Course total” → `totalRows`; tên nhiều dòng. |
+| `courseFromGradeReport(input)` | `assessments`; `progress`; `currentScore` **chỉ khi toàn bộ trọng số đã chấm** (`|totalWeight − gradedWeight| < 0.05`): `percent/10` hoặc `score/maxScore×10`; còn lại để trống cho analytics tự tính trên phần đã chấm. |
+| `guessAssessmentKind` | Cuối kỳ/thi → `final`; giữa kỳ → `midterm`; đồ án → `project`; bài tập/báo cáo/thực hành → `assignment`; trắc nghiệm/quiz/kiểm tra/test → `quiz`; chuyên cần/điểm danh → `attendance`; còn lại `other`. |
+| `cleanCourseTitle`, `termLabelFromCode` | `[HKI2627] - [mã] - Tên - Mã lớp` → `{ name, code?, term? }`; `HKI/HKII/HK1/HK2` → “Học kỳ I · 2026–2027”. |
+| `parseMoodleCoursesJson`, `parseCourseLinksFromHtml` | JSON → `UthCourseLink[]`; link `/course/view.php` (nhận cả tương đối), dedupe id, giữ tên dài nhất. |
+| `isDeadlineCalendarEvent(event)` | **Mới v2:** dùng chung cho task & enrich; loại `isactionevent === false`, module `course`/`category`/`user`, `eventtype === 'open'`; eventtype trống/due/close/gradingdue… vẫn nhận. |
+| `tasksFromCalendarEvents(events)` | Lọc bằng helper; `timesort`/`timestart` → ISO; kind quiz/assign/“thi” → final/other; id `uth-event-…`; sort theo hạn; detail “Lịch UTH · eventtype”. |
+| `enrichAssessmentsWithEvents(courses, events)` | Chỉ xét sự kiện qua `isDeadlineCalendarEvent`; khớp tên chuẩn hoá; gắn `dueAt`/`url` cho **cả đầu điểm đã chấm** (giữ nguyên `graded`, nên không thành deadline ảo) lẫn chưa chấm; **chỉ đổi `not-graded → upcoming`**, không tự đặt `missing` (kể cả quá hạn). |
+| `isUsableUthCourses` | Có ≥1 môn & ≥1 đầu điểm — guard ghi đè. |
 
-### 9.4 Trạng thái & thông báo
+- V2 `tasksFromCalendarEvents` nhận thêm `url` từ sự kiện. **Lịch (v2.1):** `fetchActionEventsByTimesort` gọi `core_calendar_get_action_events_by_timesort` với `timesortfrom = now − 120 ngày`, `timesortto = now + 180 ngày`, `limitnum: 50`, phân trang `aftereventid` **tối đa 12 trang** (dừng khi batch < 50, hết id, id không tăng/lặp); gom theo `event.id`, fallback key tên+thời gian+course. Lý do: cửa sổ cũ chỉ lùi 1 ngày/50 event làm deadline quá hạn biến mất sau lần sync kế tiếp. `getCalendarEvents` trả `{ events, ok, error? }`; lỗi cả hai endpoint → `ok:false` + cảnh báo (merge giữ task/dueAt cũ).
+- **`syncUth` dedupe task theo môn + tên:** sau `tasksFromCalendarEvents`, bỏ task nếu cùng `courseId` có đầu điểm trùng tên chuẩn hoá (kể cả đầu điểm đã chấm / dueAt lệch); không tạo task “quá hạn” riêng cho quiz đã chấm. (Merge còn lọc `coveredByAssessment` lần nữa khi giữ task cũ.)
+- `fetchProfileIdentity` (trong `uth.ts`, không phải parser): `GET /user/profile.php` best-effort, đọc tên từ `.page-header-headings h3/h1/h2` hoặc `doc.title`, initials từ `.userinitials` hoặc suy từ tên; lỗi → `{}`.
 
-| Tình huống | Kết quả | UI |
-| --- | --- | --- |
-| Chưa đăng nhập / phiên hết hạn / thiếu sesskey | `need-login` | Widget: gợi ý Đăng nhập UTH; Dashboard: modal đăng nhập |
-| Đăng nhập xong | `DesktopLoginResult.logged-in` | Tự gọi sync; toast “đang đồng bộ” |
-| Không có môn / không đọc được đầu điểm | `error` | Toast lỗi; snapshot cũ giữ nguyên |
-| Một vài môn/lịch lỗi | `synced` + `warnings` | Toast kèm “K cảnh báo nhỏ”; Cài đặt hiện chi tiết |
-| Bản web bấm Đồng bộ / Đăng nhập | `not-desktop` | Modal hướng dẫn `npm start` |
+## 14. Build, kiểm thử & CI
 
-## 10. Parser UTH (`src/lib/uthParser.ts`)
-
-Hàm thuần, không gọi mạng; chạy trong main process với `linkedom` (`parseHTML(html)` → `Document`) và trong test jsdom. Là phần được test kỹ nhất (29 test).
-
-| Hàm | Input → Output | Ghi chú |
-| --- | --- | --- |
-| `parseGradeReport(doc)` | `Document` → `{ rows, totalRows }` | Tìm bảng có hàng tiêu đề chứa “trọng số”/“điểm”/“tỷ lệ”; ưu tiên bảng có “Mục điểm”. Đọc cột trọng số, điểm, khoảng, tỷ lệ, phản hồi, đóng góp; chịu được bảng thiếu cột. Dòng “Tổng khóa học / Tổng hợp / Course total” tách vào `totalRows`. Tên nhiều dòng: dòng đầu là nhóm, các dòng sau là tên. Bỏ hàng không có số liệu. |
-| `courseFromGradeReport(input)` | `report` → `Course` | `assessments` từ `assessmentFromGradeRow`; `progress` = trọng số đã chấm / tổng trọng số; `tone` theo thứ tự. **`currentScore` chỉ lấy từ dòng tổng Moodle khi toàn bộ trọng số đã chấm** (`|totalWeight − gradedWeight| < 0.05`): `total.percent / 10` hoặc `total.score / maxScore × 10`; nếu còn đầu điểm chưa chấm thì để trống để `analytics` tự tính trên phần đã chấm (tránh Moodle cộng coi như 0 hoặc lệch công thức kế hoạch kéo điểm). |
-| `guessAssessmentKind(name, category)` | chuỗi → `AssessmentKind` | Ưu tiên: cuối kỳ/cuối kì/thi → `final`; giữa kỳ → `midterm`; đồ án/dự án → `project`; bài tập/báo cáo/thực hành/writing → `assignment`; trắc nghiệm/quiz/kiểm tra/test → `quiz`; chuyên cần/điểm danh → `attendance`; còn lại `other`. |
-| `cleanCourseTitle(fullname, fallbackCode?)` | chuỗi LMS → `{ name, code?, term? }` | Tách `[HKI2627]` (hoặc `HK…`) thành `term`; bỏ tiền tố `[học kỳ] - [mã] - `; tách mã lớp ở cuối nếu giống mã (≤ 24 ký tự, có số / chữ in hoa / `_`). Ví dụ `[HKI2627] - [012012501903] - Mạch điện tử - CNS_CS1` → tên “Mạch điện tử”, mã `CNS_CS1`. |
-| `termLabelFromCode(term?)` | `HKI2627` → `Học kỳ I · 2026–2027` | Hỗ trợ `HKI/HKII/HK1/HK2`, dấu cách/gạch; sai định dạng → `undefined`. |
-| `parseMoodleCoursesJson(courses, baseUrl)` | mảng JSON → `UthCourseLink[]` | `id`, `fullname`/`displayname`/`shortname`; URL `course/view.php?id=`; bỏ dấu `/` cuối base. |
-| `parseCourseLinksFromHtml(doc, baseUrl)` | `Document` → `UthCourseLink[]` | Quét `a[href*="course/view.php"]` (nhận cả link tương đối không có `/` đầu); chỉ `id` số; bỏ nhãn chung (“Khóa học”…); dedupe theo `id`, giữ text dài nhất. |
-| `isDeadlineCalendarEvent(event)` | sự kiện Moodle → boolean | Helper dùng chung cho cả task lẫn gắn `dueAt`: loại `isactionevent === false`, module `course`/`category`/`user`, và **`eventtype === 'open'`** (thời điểm mở quiz/assignment, không phải hạn nộp); `eventtype` trống hoặc `due`/`close`/`gradingdue`… vẫn nhận. |
-| `tasksFromCalendarEvents(events)` | sự kiện Moodle → `TaskItem[]` | Lọc bằng `isDeadlineCalendarEvent` + bỏ sự kiện không tên/thời gian; `timesort`/`timestart` (giây) → ISO; kind: `quiz`, `assign`, tên chứa từ “thi” độc lập (`/(^|\s)thi(\s|$)/i`) → `final`, còn lại `other`; id `uth-event-…`; sắp theo hạn. |
-| `enrichAssessmentsWithEvents(courses, events)` | gắn `dueAt` cho đầu điểm trùng tên | Chỉ xét sự kiện qua `isDeadlineCalendarEvent` (cùng bộ lọc với task — không dùng event `open`/course/category/user để gắn hạn). Chuẩn hoá tên (bỏ dấu, chữ thường); khớp `===` hoặc chứa nhau; bỏ qua đầu điểm đã có `dueAt`/đã chấm. Gán `dueAt`; **giữ nguyên “quá hạn chỉ là quá hạn”** — chỉ đổi `not-graded → upcoming`, không bao giờ tự đặt `missing` (kể cả khi đã qua hạn). |
-| `isUsableUthCourses(courses)` | boolean | Có ≥ 1 môn và ≥ 1 đầu điểm — guard trước khi ghi đè snapshot. |
-
-**Hạn chế cố hữu của scraping:** parser phụ thuộc cấu trúc DOM/JSON của Moodle UTH. Nếu UTH đổi tên cột, đổi endpoint hoặc chặn AJAX, app có thể không đọc được (cảnh báo) hoặc đọc thiếu. Tín chỉ không có trong báo cáo điểm nên luôn là ước tính. Không có cơ chế xem lại đáp án vì UTH khoá phần review.
-
-## 11. Nhắc deadline & thông báo
-
-Nhắc deadline nằm ở renderer của widget (`src/island/IslandApp.tsx`), không phải timer ở main hay background service:
-
-1. `useEffect` chạy khi `snapshot` đổi; **bỏ qua** nếu không có `window.dudu?.notify` (bản web), `settings.reminders` tắt, **hoặc `snapshot.source !== 'uth'`** — dữ liệu minh hoạ không bao giờ bắn thông báo.
-2. `check()` gọi `getAttentionItems(snapshot, new Date())`, lọc `priority === 'urgent'`, có `dueAt`, **không** phải `low-score` (gồm deadline đầu điểm, mục missing, task tự thêm/lịch UTH — kể cả việc quá hạn vì quá hạn vẫn là `urgent`).
-3. Lấy tối đa 3 việc; đọc `localStorage['dudu.notified.v1']`; bỏ qua việc đã nhắc trong **12 giờ**; gọi `window.dudu.notify({ title: 'DuDu x UTH · sắp tới hạn', body })`; ghi mốc `Date.now()`.
-4. Chạy ngay khi effect chạy, sau đó `setInterval` mỗi **60 giây**. Khi snapshot hoặc bật/tắt nhắc thay đổi, timer được tạo lại.
-5. Main (`ipcMain.handle('dudu:notify')`): nếu `Notification.isSupported()` → tạo `Notification` (`icon128.png`), bấm vào → `openDashboard('#/calendar')`.
-
-Đặc điểm: chỉ nhắc khi **app đang chạy**; thông báo có thể trễ tới ~60 giây; `dudu.notified.v1` không tự dọn mốc cũ (nhỏ, chỉ id + timestamp); đổi giờ hệ thống có thể ảnh hưởng logic 12 giờ; khi `source === 'demo'` hoặc vừa **Đăng xuất UTH** (snapshot vẫn `source: 'uth'` cho tới lần sync sau) app vẫn có thể nhắc theo dữ liệu cũ cho tới khi đồng bộ lại.
-
-## 12. Build, kiểm thử & CI
-
-### 12.1 Script npm
+### 14.1 Script npm
 
 | Lệnh | Việc |
 | --- | --- |
-| `npm run dev` | Vite dev server (dashboard + widget xem thử), host `127.0.0.1`, cổng 5174; không có Electron/UTH |
+| `npm run dev` | Vite dev server (dashboard + widget), host `127.0.0.1`, cổng 5174 (không Electron/UTH) |
 | `npm run build` | `tsc --noEmit` → `vite build` (`dist/`: dashboard + widget) → `node scripts/build-electron.mjs` (`dist-electron/`) |
 | `npm run build:electron` | Chỉ esbuild main + preload |
-| `npm start` | `prestart` chạy `npm run build`; sau đó `electron .` |
-| `npm run preview` | `vite preview` host 127.0.0.1, cổng 4174 (bundle web) |
-| `npm run typecheck` | `tsc --noEmit` |
-| `npm test` | `vitest run`, jsdom, `tests/**/*.test.ts` |
-| `npm run test:e2e` | `node scripts/e2e-smoke.mjs` — cần `dist/` đã build + Chrome/`CHROME_PATH` |
-| `npm run screenshots` | `node scripts/screenshot.mjs` — cần `dist/` + Chrome/`CHROME_PATH` |
-| `npm run package:win` | `node scripts/package-app.mjs` — cần `dist/` + `dist-electron/` |
+| `npm start` | `prestart` = `npm run build`; rồi `electron .` |
+| `npm run preview` | `vite preview` 127.0.0.1:4174 |
+| `npm run typecheck` / `npm test` | `tsc --noEmit` / `vitest run` (jsdom, `tests/**/*.test.ts`) |
+| `npm run test:e2e` | `node scripts/e2e-smoke.mjs` — cần `dist/` + Chrome/`CHROME_PATH` |
+| `npm run screenshots` | `node scripts/screenshot.mjs` — cần `dist/` + Chrome; ghi `docs/screenshots/01…11` |
+| `npm run package:win` | `node scripts/package-app.mjs` — cần `dist/` + `dist-electron/`; `@electron/packager` → `release/DuDu × UTH-win32-x64/` |
 
-### 12.2 Build pipeline
+### 14.2 Build pipeline & package
 
-- `vite.config.ts`: `base: './'`; `build.rollupOptions.input = { dashboard: index.html, island: island.html }`; `outDir: dist`; `emptyOutDir: true`; `test.environment = 'jsdom'`, include `tests/**/*.test.ts`.
-- `scripts/build-electron.mjs`: kiểm tra `dist/island.html`; xoá `dist-electron/`; esbuild 2 entry `electron/main.ts` + `electron/preload.ts` → `dist-electron/main.cjs` + `preload.cjs`; `bundle: true`, `platform: 'node'`, `format: 'cjs'`, `target: 'node22'`, `external: ['electron', 'linkedom']`, không sourcemap, không minify. `package.json` `main = dist-electron/main.cjs`; preload path `path.join(__dirname, 'preload.cjs')`.
-- `prestart` bảo đảm `npm start` luôn build lại trước khi mở app; `npm run build && npx electron .` tương đương.
-- `scripts/package-app.mjs`: yêu cầu `dist/island.html` + `dist-electron/main.cjs`; `@electron/packager` với `name`/`executableName: 'DuDu x UTH'`, `platform: 'win32'`, `arch: 'x64'`, `overwrite`, `asar: true`, `prune: true`, `appVersion: '0.1.0'`, `appCopyright`; ignore `.git`, `.github`, `docs`, `tests`, `scripts`, `src`, `screenshots-temp`, `release`, `README.md`, `.gitignore`, `.map`. Output: `release/DuDu x UTH-win32-x64/DuDu x UTH.exe`.
-- `scripts/screenshot.mjs`: Vite preview 4174; Chrome headless (`playwright-core`); dashboard 1440×1250 (overview) / 1440×1120; mobile 390×844; widget viewport **400 × 400** (gọn) → **520 × 520** (chi tiết); lưu `docs/screenshots/01…10`. Ảnh 09/10 là preview nền trong suốt, widget thật 360/480.
-- `scripts/e2e-smoke.mjs`: Vite preview 4188; Chrome headless; thao tác dashboard: 4 KPI `86|8.4|18|3`, 3 attention rows, 6 course cards, 2 radar rows, ghi 25 phút → `7 giờ 05`, lọc, kế hoạch kéo điểm 8.5, thêm deadline, Planner (dự kiến 8.6; lưu 8.9; đặt mục tiêu), tìm nhanh, chuông, xuất JSON, khôi phục mẫu, modal đồng bộ bản web; phải không có lỗi runtime. **37 assertion.** Không kiểm thử widget/Electron.
-- `tests/`: `analytics.test.ts` (27) + `storage.test.ts` (13) + `uthParser.test.ts` (29) = **69 test**; fixture HTML trong `tests/fixtures/` (gồm bảng điểm tiếng Việt và biến thể tiếng Anh `moodle-grade-report-br.html`). Các test mới bao phủ: quá hạn không suy thành `missing`, bỏ eventtype `open`, validate ngày trong `isSnapshot`, `currentScore` chỉ khi fully graded, `mergeUthPayload` giữ task/`completed`/xoá studyLog demo.
-- `node_modules`/`dist`/`dist-electron`/`release` được `.gitignore` bỏ qua.
+- `vite.config.ts`: `base: './'`; `rollupOptions.input = { dashboard: index.html, island: island.html }`; `outDir: dist`; `emptyOutDir`; test jsdom + `tests/**/*.test.ts`.
+- `scripts/build-electron.mjs`: kiểm tra `dist/island.html`; xoá `dist-electron/`; esbuild `electron/main.ts` + `electron/preload.ts` → `main.cjs` + `preload.cjs` (CJS, node22, external `electron`, `linkedom`; không minify/sourcemap). `package.json main = dist-electron/main.cjs`.
+- `scripts/package-app.mjs`: kiểm tra `dist/island.html` + `dist-electron/main.cjs`; packager `name/executableName: 'DuDu × UTH'`, `platform: 'win32'`, `arch: 'x64'`, `asar`, `prune`, ignore `.git/.github/docs/tests/scripts/src/README/.gitignore` → **thư mục portable** `release/DuDu × UTH-win32-x64/` (không phải installer; chưa ký số). `release/` gitignore. `appVersion: packageJson.version` (đọc động từ `package.json` — hiện `0.2.0`). **Bản 0.2.0 đã đóng gói lúc 01:28 ngày 23/12/2026** (`release/DuDu × UTH-win32-x64/DuDu × UTH.exe`, ~251 MB).
+- `scripts/screenshot.mjs`: Vite preview 4174, Chrome headless; **cố định `Date` của trang về 21:44, 22/12/2026 (+07)** để ảnh + block “Tối nay” ổn định giữa các lần chạy (`FIXED_NOW`); chụp dashboard 1440×1250 (overview) / 1440×1120; **11-tonight.png** ở `#/tonight` (90′ → 50 + 25 + 15, block bắt đầu 21:44); mobile 390×844; widget preview 400×400 → 520×520 (`09`, `10`). **Ảnh 01–11 chụp lần cuối lúc 01:21:35–46 ngày 23/12/2026** (sau build 0.2.0, fixed clock 21:44).
+- `scripts/e2e-smoke.mjs`: preview 4188; Chrome headless; 49 assertion: dashboard (KPI, ghi 25 phút **bền theo ngày** — đọc tổng tuần từ UI thay vì hardcode, lọc, kế hoạch kéo điểm, deadline, Planner, tìm nhanh, xuất JSON, khôi phục mẫu, modal bản web) + **widget** (Hoãn 1h ẩn việc, Hoàn tác trả lại, Xong ghi `attention.handled`, Hoàn tác khôi phục) + **Tonight** (90′ → 50+25+15; 30′ → 25′ + “làm trước một phần”). Không kiểm thử Electron/DPAPI/UTH live.
+- `tests/`: `analytics.test.ts` **27**, `storage.test.ts` **13**, `uthParser.test.ts` **29**, `v2.test.ts` **20** = **89 test / 4 file**. `v2.test.ts` gồm: ưu tiên 24h vs quá hạn; merge giữ môn/điểm/deadline/credits khi partial; báo cáo rỗng; **last-known-good task & `dueAt` kể cả `calendarOk=true`**; **môn rỗng không tính `coursesUpdated`**; **đầu điểm vừa chấm → bỏ task trùng tên**; **merge cùng payload lần hai giữ `sync.changes`**; `buildSyncChanges` (lần đầu, điểm mới/đổi/hạn, không báo hạn khi vừa chấm, điểm giảm dùng “xuống”); `buildTonightPlan` (90′, 30′ + deferred phần còn lại, dismissals); `isSnapshot` sync/attention; `getLowAssessments` bỏ weight 0; **attention low lọc weight 0**; `getWeakestLowAssessments` gộp nhiều đầu điểm yếu cùng môn; **parser gắn `dueAt` cho đầu điểm đã chấm nhưng giữ `graded`**.
+- `.gitignore`: `node_modules/`, `dist/`, `dist-electron/`, `release/`, …; **không** commit `uth-account.bin`, `island-window.json`, ảnh/JSON dữ liệu thật.
 
-### 12.3 CI (`.github/workflows/ci.yml`)
+### 14.3 CI (`.github/workflows/ci.yml` — giữ nguyên)
 
-- Trigger: `push` lên `main`, `pull_request`, `workflow_dispatch`; `permissions: contents: read`; concurrency huỷ run cũ.
-- `ubuntu-latest`, matrix **Node 22 & 24**, `timeout-minutes: 20`, `fail-fast: false`.
-- Step: `actions/checkout@v4` → `actions/setup-node@v4` (cache npm) → `npm ci` → `npx tsc --noEmit` → `npm test` → `npm run build` → `npm run test:e2e` → upload artifact (chỉ Node 24): `dist/` + `dist-electron/`, tên `dudu-x-uth-build`, `if-no-files-found: error`, giữ 14 ngày.
-- E2E dùng Chrome cài sẵn trên `ubuntu-latest` (fallback `/usr/bin/google-chrome`, `/usr/bin/chromium`); nếu runner không có Chrome, đặt `CHROME_PATH`.
-- CI **không** chạy `npm start` (không có màn hình) và **không** chạy `package:win`.
+- Trigger: `push main`, `pull_request`, `workflow_dispatch`; `permissions: contents: read`; concurrency.
+- `ubuntu-latest`, matrix Node **22 & 24**, timeout 20′, `fail-fast: false`.
+- `actions/checkout@v4` → `actions/setup-node@v4` (cache npm) → `npm ci` → **`npx tsc --noEmit`** → **`npm test`** → **`npm run build`** → **`npm run test:e2e`** → upload artifact (Node 24): `dist/` + `dist-electron/` tên `dudu-x-uth-build`, giữ 14 ngày.
+- E2E dùng Chrome cài sẵn trên `ubuntu-latest` (fallback `/usr/bin/google-chrome`, `/usr/bin/chromium`); thiếu → đặt `CHROME_PATH`.
+- CI **không** chạy `npm start` (không màn hình) và **không** `package:win`.
 
-## 13. Quyết định thiết kế & đánh đổi
+## 15. Quyết định thiết kế & đánh đổi
 
 | Quyết định | Lý do | Đánh đổi |
 | --- | --- | --- |
-| Widget vuông là UI chính, dashboard là cửa sổ phụ | Luôn thấy GPA/deadline mà không chiếm màn hình; gọn 360 px, mở rộng 480 px khi cần | Cửa sổ nổi `alwaysOnTop` có thể che nội dung khác; 360 px hẹp nên chỉ hiện việc ưu tiên |
-| Widget bên trái, kéo được, nhớ vị trí | Không che nội dung chính giữa màn hình; người dùng tự đặt chỗ quen mắt; tray có mục đưa về vị trí mặc định | Phải lưu/đọc `island-window.json`, clamp theo `workArea`, xử lý event `moved` khi animation; chỉ lưu một anchor |
-| Mở rộng/thu gọn animate cả bounds (~220 ms), giữ mép trái & tâm dọc | Cảm giác mượt, vị trí không nhảy; luôn nằm trong màn hình | Animation dùng `setBounds` từng tick 16 ms (không phải native); cần cờ `ignoreMovedUntil` |
-| Tự thu gọn + ẩn widget khi mở dashboard/login, hiện lại khi đóng | Widget không che bảng điều khiển hay trang đăng nhập; quay lại đúng nhịp làm việc sau khi đóng | Phải bật lại `alwaysOnTop` khi hiện; nếu dashboard còn mở thì widget vẫn ẩn (có chủ đích); `second-instance`/shortcut có thể hiện lại widget |
-| Electron thay cho web-only | Có cửa sổ nổi, tray, phím tắt toàn cục, phiên UTH thật, chạy local | Ứng dụng nặng hơn web; cần build/đóng gói theo nền tảng; main có quyền hệ thống |
-| Gọi UTH từ main process | Dùng `session`/cookie, không vướng CORS, renderer không cần mạng | Phải tự xử lý login flow, redirect, sesskey, timeout/HTTP; khó test E2E hơn |
-| Cửa sổ UTH để đăng nhập | Không lưu mật khẩu; người dùng thấy trang quen thuộc; tôn trọng luồng xác thực của trường | Phụ thuộc giao diện UTH; đóng cửa sổ giữa chừng → `cancelled`; cần cửa sổ riêng, ẩn widget khi mở |
-| Partition `persist:uth` | Lần sau không phải đăng nhập lại; dùng chung session giữa login và fetch | Cookie phiên nằm trên đĩa; cần nút Đăng xuất + tài liệu xoá dữ liệu |
-| Custom protocol `dudu://app` | Cùng origin cho widget + dashboard → chung `localStorage`; chạy trong asar | Tự viết handler file/MIME/path guard; cần `registerSchemesAsPrivileged` trước `ready` |
-| Một `Snapshot` phẳng trong `localStorage` | Đơn giản, dễ export/import, đồng bộ giữa cửa sổ qua `storage` event | Giới hạn dung lượng; ghi cả snapshot mỗi lần; merge giữa các nguồn phải viết tay |
-| Main trả payload, renderer tự gộp & lưu | Main không cần biết `localStorage`/UI state; một chỗ định nghĩa merge (`storage.ts`) | Hai cửa sổ đều phải gọi đúng `mergeUthPayload` + `saveSnapshot`; widget ghi khi sync từ widget |
-| Gộp sync song song bằng `syncInFlight` | Một luồng fetch tại một thời điểm; tránh ghi đè/đọc UTH trùng | Người gọi thứ hai nhận cùng kết quả; muốn thử lại phải chờ lượt trước xong |
-| Timeout 25 giây + kiểm tra HTTP ≥ 400 | Không treo UI khi mạng chậm; lỗi máy chủ hiện rõ thay vì parse rỗng | Request hợp lệ chậm hơn 25 giây bị coi là lỗi; người dùng cần thử lại |
-| Quá hạn **không** suy thành `missing` | Bảng điểm không nói đã nộp hay chưa; tránh vu oan “Chưa nộp” và tránh trừ sai sức khoẻ học kỳ | Cần nhãn riêng “Quá hạn chưa có điểm”; `computeHealth` không trừ cho đầu điểm quá hạn chưa khai báo `missing` |
-| Bỏ eventtype `open` khỏi task | `open` chỉ là thời điểm mở quiz/assignment, không phải hạn nộp | Có thể bỏ qua một mốc mở bài mà người dùng muốn thấy; deadline `due`/`close` vẫn lấy |
-| Validate sâu `isSnapshot` (gồm ngày) | File JSON nhập tay/`localStorage` hỏng không làm vỡ dashboard; `ErrorBoundary` là lớp cuối | Code validate dài; vẫn không kiểm tra mọi ràng buộc nghiệp vụ (vd weight > 100) |
-| Parser dùng `linkedom` | Nhẹ, thuần JS, không cần jsdom trong main; cùng code với test | Một số API DOM đầy đủ không có; lệ thuộc cấu trúc Moodle |
-| Giữ deadline tay + `completed` khi merge | Người dùng không mất việc tự thêm sau đồng bộ; tick “đã xong” không bị reset | Logic merge phức tạp hơn; việc UTH cũ biến mất nếu không còn trong lịch mới |
-| Xoá `studyLog` demo khi sync thật lần đầu | Không trộn 6h40 minh hoạ vào nhật ký thật | Người dùng đã ghi phút khi còn ở chế độ demo cũng bị xoá (đã ghi rõ trong README) |
-| Nhắc deadline ở renderer, `setInterval` 60 s, chỉ `source === 'uth'` | Đơn giản, dùng được `getAttentionItems` + `localStorage`; widget luôn sống; không nhắc dữ liệu ảo | Chỉ khi app chạy; trễ ~60 s; không dùng được khi app tắt (không có background service) |
-| Planner lưu `localStorage` riêng | Không làm bẩn snapshot điểm thật; reset mẫu xoá riêng | Không có trong JSON xuất; khác kho với snapshot |
-| `@electron/packager` thay electron-builder | Nhanh, không cấu hình installer; bản portable đơn giản | Chỉ đóng gói thư mục, không installer/auto-update/ký số |
-| Không thư viện UI | Kiểm soát bản sắc thiết kế, bundle nhỏ | Tốn công CSS responsive, a11y |
+| Widget gọn bỏ health ring, ưu tiên **việc tiếp theo + quick actions** | Trả lời “làm gì bây giờ?” nhanh hơn là xem thêm một chỉ số; “Sức khoẻ” chỉ là tham khảo | Không còn 86/100 trên widget; người dùng muốn xem phải mở Dashboard (KPI tham khảo) |
+| Quick actions ghi `attention.handled/snoozed` thay vì sửa điểm UTH; **undo từng item** | Tránh đụng dữ liệu học thuật; hoàn tác không ghi đè điểm/tín chỉ/đồng bộ mới; “Xong” với task thì `completed=true` | Dismissals là dữ liệu cục bộ, không đồng bộ giữa máy; “Xong” đầu điểm chỉ ẩn nhắc, không đánh dấu đã nộp; undo chỉ trả đúng khoá của item đó (không phải “quay lại toàn bộ”) |
+| Xếp hạng 24h → 72h → quá hạn → điểm yếu → xa | Việc còn cứu được phải lên trước; quá hạn không nên đẩy bài 2 giờ ra khỏi top 3 | Quá hạn bị đẩy sau việc còn hạn; vẫn hiện trong “Quá hạn”/Lịch |
+| Đồng bộ theo từng nguồn + giữ dữ liệu cũ | Mạng/Moodle lỗi một phần không được xoá điểm/deadline; “Đã đồng bộ” phải đúng | Merge phức tạp; possible stale data tới lần sync sau; UI phải giải thích partial |
+| `sync.changes` so sánh UTH trước/sau | Trả lời “có gì mới?” sau mỗi lần sync | Chỉ báo từ lần thứ hai (không báo lần đầu demo→UTH); tối đa 12 thay đổi; lưu trong snapshot tới lần sau |
+| Tự đăng nhập bằng tài khoản lưu mã hoá DPAPI (tuỳ chọn) | Không phải nhập lại mỗi lần mở; phiên hết hạn tự phục hồi | Mật khẩu nằm trên đĩa (đã mã hoá, gắn tài khoản Windows); cần nút Đăng xuất; không hỗ trợ nếu OS không có safeStorage |
+| Chỉ lưu khi tick Ghi nhớ; mặc định bật | Cân bằng tiện lợi và kiểm soát; người dùng chủ động | Người dùng có thể vô tình lưu mật khẩu nếu không bỏ tick → cần tài liệu rõ + Đăng xuất |
+| Form tài khoản `loginWithCredentials` song song với cửa sổ UTH; **luôn logout phiên cũ trước khi xác minh** | Tự đăng nhập lại được; “Đổi tài khoản” thực sự xác minh cặp mới, không lưu mật khẩu chưa kiểm chứng | Phụ thuộc form login Moodle (`logintoken`); nhập sai mật khẩu sẽ mất phiên cũ (phải đăng nhập lại); nếu UTH đổi form/SSO → fallback cửa sổ UTH |
+| Tự đồng bộ nền trong widget, 10 phút/lần; **tạm dừng khi cần đăng nhập / demo vừa pin**; chung `busyRef`/`busy` với sync tay trong widget; merge cùng `sync.at` giữ `changes` | Widget luôn sống khi app mở; không lặp auto-login sai (`needsLogin` hoặc `autoLoginFailed`); không tự ghi đè dữ liệu mẫu người dùng vừa khôi phục; không chạy chồng; dashboard + widget cùng sync cùng payload vẫn giữ “Có gì mới” | Chỉ khi app mở; trễ tối đa 10 phút; lỗi im lặng (bấm tay mới báo); sau khôi phục mẫu phải bấm Đồng bộ mới quay lại dữ liệu thật; nếu Payload khác nhau giữa hai lần sync, merge vẫn theo thứ tự đến (có thể phải sync lại để thấy thay đổi) |
+| Tín chỉ sửa được, `creditsEstimated=false` | Moodle không trả tín chỉ; người dùng biết số thật; GPA/Planner có căn cứ | Lần sync thật đầu tiên từ demo ghi đè 1 TC/môn; phải sửa lại; cảnh báo “tạm tính” vẫn lặp lại |
+| “Tối nay học gì?” là heuristic, không lưu | Đơn giản, minh bạch, tính lại theo giờ hiện tại; nói rõ phần dời | Ước lượng thô; không phải lịch cố định; thay đổi khi mở lại |
+| Theme v2 bằng `v2.css` đè lên `styles.css` | Không viết lại toàn bộ CSS v1; giữ màn cũ ổn định | Hai tầng CSS, dễ sót chi tiết; `styles.css` còn token cũ (`--primary` v1) bị đè |
+| Tách `getLowAssessments` (đủ mọi đầu điểm) và `getWeakestLowAssessments` (1 điểm yếu/môn) | Radar/Cần cải thiện/widget tránh bị “ngập” bởi nhiều quiz thấp cùng môn; bộ lọc Điểm số vẫn đầy đủ để xem tất cả | KPI “Môn có điểm yếu” ≠ số đầu điểm dưới ngưỡng → UI phải ghi rõ cả hai (`x môn · y đầu điểm`); người dùng có thể thắc mắc vì sao “Cần cải thiện” ít hơn bộ lọc |
+| Task UTH last-known-good; bỏ task đã được đầu điểm đại diện | Sự kiện ra khỏi cửa sổ 180 ngày hoặc lịch lỗi không làm mất deadline cũ; quiz đã chấm không sinh “quá hạn ảo”/báo mất hạn ngược | Có thể còn task cũ không còn trên lịch UTH tới khi có đầu điểm đại diện hoặc dữ liệu đổi; cần nhìn cả task + đầu điểm khi đánh giá quá hạn |
+| Lịch lấy −120/+180 ngày, phân trang `aftereventid` (≤ 12×50) | Deadline quá hạn trong học kỳ không biến mất sau lần sync sau; đủ sự kiện cho kỳ dài | Nhiều request hơn (tối đa 12 lượt) khi lịch dày; phụ thuộc hành vi `aftereventid` của Moodle; vẫn fallback `upcoming_view` |
+| Đầu điểm đã chấm vẫn gắn `dueAt` (giữ `graded`), rồi `syncUth` bỏ task trùng tên | Lịch sử deadline đúng; quiz vừa chấm không còn thành task “quá hạn ảo” | Task event trùng tên bị ẩn kể cả khi chưa muốn; dựa vào khớp tên chuẩn hoá (có thể gộp nhầm nếu tên trùng) |
+| `openExternal` whitelist `courses.ut.edu.vn` | Giảm rủi ro mở link lạ từ dữ liệu UTH | Link UTH ngoài host này (nếu có) không mở được qua nút “Mở bài” |
+| Giữ `dudu://app`, sandbox, CSP, `isSnapshot` sâu | Cùng origin cho 2 cửa sổ; giảm bề mặt tấn công | CSP `style-src 'unsafe-inline'`; vẫn phụ thuộc dữ liệu UTH đã escape |
 
-## 14. Giới hạn kỹ thuật & nợ kỹ thuật
+## 16. Giới hạn kỹ thuật & nợ kỹ thuật
 
-- **Chưa test live với tài khoản UTH thật.** Logic sync/parser mới được kiểm chứng bằng fixture + unit test + rà soát; cần một lần chạy thật để xác nhận cấu trúc Moodle hiện tại của UTH (tên cột, JSON lịch, redirect đăng nhập, HTTP status).
-- **Không xem lại đáp án:** UTH khoá phần review; ngoài phạm vi app.
-- **Tín chỉ ước tính:** `credits = 1`/môn + `creditsEstimated = true`; widget hiển thị `*` / “ước tính”; `syncUth` luôn thêm cảnh báo; chưa có UI sửa tín chỉ; GPA/Planner là bình quân tạm tính.
-- **Hồ sơ chưa lấy từ UTH:** `syncUth` chỉ trả `term`, `termLabel`, `university`; tên/chữ viết tắt giữ từ snapshot trước (demo hoặc JSON đã nhập) — **không có UI đổi tên**; người dùng tài khoản khác cần sửa `profile.name`/`profile.initials` trong JSON trước khi nhập. `creditsGoal` không có UI chỉnh và không được cập nhật (mặc định 24). Nhãn “ước tính” của tín chỉ: Dashboard `· tín chỉ ước tính`, widget chi tiết `· ước tính`, widget gọn `*` + tooltip.
-- **Lần sync thật đầu tiên xoá `studyLog` demo** (kể cả phút tự ghi khi đang demo) — hành vi có chủ đích, đã ghi trong README; nếu muốn giữ phải Xuất JSON trước.
-- **Chưa có E2E cho Electron/UTH:** `test:e2e` chỉ chạy bundle web dashboard trong Chrome headless; không kiểm tra BrowserWindow, widget, tray, phím tắt, protocol, vị trí kéo, cửa sổ đăng nhập, notification. Unit test không bao phủ component React/island.
-- **Không đóng gói/kiểm thử macOS, Linux:** `package:win` chỉ tạo bản win32-x64; chưa ký số; chưa có auto-update.
-- **Nhắc deadline:** chỉ khi app chạy **và** `source === 'uth'`; `dudu.notified.v1` không dọn mốc cũ; tối đa 3 thông báo/lượt; chỉ `urgent` (≤24h/quá hạn); không nhắc điểm thấp; Focus Assist có thể chặn. Sau khi **Đăng xuất UTH**, snapshot vẫn `source: 'uth'` nên nhắc có thể tiếp tục theo dữ liệu cũ tới lần sync sau.
-- **Widget:** một anchor duy nhất (`island-window.json`), không phải mỗi màn hình một vị trí; nếu màn hình đổi khiến anchor ngoài `workArea` → về mặc định; chưa có UI chọn màn hình/snap cạnh; `island.hide()` và `dudu:uth:check` là API dự phòng; `island.setExpanded(expanded, height?)` còn tham số `height` nhưng main bỏ qua; nhãn tray vẫn dùng chữ “đảo”.
-- **Mặc định widget lệch nhẹ so với DESIGN_NOTES** (`+24` & giữa dọc thay vì `16` & gần 1/3 trên) — chấp nhận được, nhưng nên đồng bộ lại tài liệu thiết kế nếu muốn khớp tuyệt đối.
-- **CSP dùng `style-src 'unsafe-inline'`** vì React đặt style nội tuyến cho thanh tiến độ/slider; `script-src` vẫn chỉ `'self'` (không inline/eval). `connect-src` của dashboard mở `ws: wss:` cho HMR khi dev; island chặt hơn — preview island bằng Vite dev có thể bị hạn chế HMR (không ảnh hưởng production).
-- **Tồn dư nhỏ:** `scripts/make-icons.py` vẽ icon “d” cũ (chưa phải logo mầm cây đang dùng trong UI); `docs/design/DESIGN_BRIEF.md` là brief gốc kèm ghi chú lịch sử (không phải tài liệu hiện hành).
-- **Bảo mật dữ liệu:** không mã hoá at-rest; dựa vào tài khoản Windows + thư mục userData.
-- **Không hỗ trợ nhiều tài khoản/học kỳ:** một partition UTH, một snapshot.
-- **`localStorage` đồng bộ giữa hai cửa sổ** dựa trên `storage` event; nếu ghi cùng lúc (sync từ cả hai cửa sổ) có thể “last write wins”. `syncInFlight` gộp fetch ở main nhưng hai renderer vẫn có thể cùng merge/save theo thứ tự khác nhau (hiếm).
-- **Không dùng state manager / router library:** đơn giản, nhưng khi state lớn thêm có thể cần refactor.
+- **Chưa test live với tài khoản UTH thật:** form login, tự đăng nhập, parser, lịch, profile mới được kiểm chứng bằng fixture + unit/E2E web; cần một lần chạy thật. Nếu UTH đổi form login/SSO → tự đăng nhập có thể thất bại (fallback cửa sổ UTH).
+- **Không xem lại đáp án:** UTH khoá review; ngoài phạm vi.
+- **Tín chỉ:** tạm 1 TC/môn tới khi người dùng sửa; lần sync thật đầu tiên từ demo lấy 1 TC/môn (sửa demo không mang sang); cảnh báo “tạm tính” vẫn có trong `warnings` dù đã sửa; chưa có UI “đặt lại tất cả về ước tính”.
+- **Hồ sơ:** đọc tên best-effort từ `/user/profile.php`; không đọc được → giữ tên cũ (mặc định minh hoạ); **không có UI đổi tên**; `creditsGoal` sửa được.
+- **Sức khoẻ:** chỉ tham khảo; công thức nội bộ; đầu điểm quá hạn không bị trừ nếu không `missing`; bỏ khỏi widget.
+- **Quick actions:** `Xong` với đầu điểm không đánh dấu đã nộp/đã chấm; dismissals cục bộ, không theo máy; bị dọn nếu id không còn sau sync. `Hoãn 1h` ẩn việc khỏi widget, hero/Việc ưu tiên Dashboard, Tonight, modal & reminders nhưng **vẫn hiện trong Lịch** (`CalendarPage` dùng `ignoreDismissals: true`); việc đã “Xong” cũng vậy, còn task thì `completed=true` đưa sang tab **Đã xong**. Hành vi nhất quán với câu “Việc vẫn còn trong Lịch” trên toast. Undo chỉ áp ngược item vừa thao tác (không phải snapshot rollback); nếu trong lúc toast mở item đã bị sync dọn, thao tác undo sẽ thêm lại đúng entry cho id đó (vô hại tới khi merge dọn tiếp).
+- **Tối nay:** ước lượng thô; chỉ gồm item có `dueAt` hoặc low-score; block “làm trước một phần” không lưu tiến độ; không có lịch cố định; `now` chỉ cập nhật khi snapshot/available đổi (không tick mỗi phút — mở lại trang mới tính lại). Vòng xếp block **không dừng** khi gặp một việc dài hơn quỹ thời gian: việc đó được cắt thành block “làm trước một phần”, phần dư thành deferred `… — phần còn lại`, và mọi việc sau vẫn vào **Việc nên dời** (sửa lỗi `deferred` rỗng khi block đầu bị cắt; 30′ với một việc 50′ → block 25′ + deferred 25′ + các việc sau, message nêu thiếu thời gian thay vì “vừa đủ”).
+- **Đồng bộ:** `partial` cuối cùng có thể khác `status` từ main (môn báo cáo rỗng → merge partial nhưng toast từ `uth.ts` có thể nói “Đã đồng bộ…”); `coursesUpdated` **không** tính `coursesEmpty`, còn `partial` tính `preservedEmpty`; `sync.changes` không báo lần đầu & bỏ báo hạn cho điểm đã chấm; `warnings` không lưu `profileOk`; `coursesEmpty` không lưu trong `SnapshotSync`; `calendarOk` mặc định `true` khi payload không có `report` (tương thích ngược); task UTH cũ có thể tồn tại dù không còn trong payload (last-known-good) — UI “Quá hạn” có thể hiện task cũ nếu chưa có đầu điểm đại diện.
+- **Auto-sync & auth:** chỉ khi app đang chạy; trễ 10 phút; auto-sync bỏ qua khi `needsLogin` hoặc demo được pin; dùng chung `busyRef` + `busy` với nút tay **trong widget**; `needsLogin` được bật một lần bởi autoSync khi `source==='uth'` **hoặc** `autoLoginFailed` và tự tắt khi có snapshot UTH mới hơn; auto-sync chỉ hiện notice (đúng `response.message`) ở lần đầu phát hiện phiên hết hạn; `syncNow` bấm tay cũng dùng `response.message`; **mỗi lần đăng nhập form luôn `logoutUth()` trước** → nhập sai mật khẩu sẽ mất phiên cũ (cần đăng nhập lại); nếu lưu tài khoản thất bại, `main` trả `ok:true, saved:false` + cảnh báo và Settings báo “Chưa lưu được mật khẩu…” (không còn câu “đã lưu mã hoá” sai). Cờ `dudu.demoPinned.v1` được đặt bởi cả nút Khôi phục dữ liệu mẫu trong **Cài đặt** và **ErrorBoundary**. **3 P2 nhỏ của QA v2 đã được sửa sau review:** (1) merge cùng payload lần hai (`sync.at` bằng nhau) giữ `sync.changes` + auto-sync đặt `setBusy(true)`; (2) `syncNow` khi `need-login` dùng `response.message`; (3) `autoLoginFailed` dừng thử lại credential cũ kể cả khi demo không pin. QA đã re-check lúc 01:26–01:27: **0 P2 còn lại** (`docs/QA_REPORT.md` §4).
+- **DPAPI:** chỉ bảo vệ theo tài khoản Windows; ai dùng được phiên Windows/userData có thể giải mã; `getUthAccountHint` giải mã file để lấy username; không có UI xoá riêng từng mục ngoài Đăng xuất; username xuất hiện trong thông báo lỗi tự đăng nhập.
+- **Widget:** một anchor duy nhất (`island-window.json`), không phải mỗi màn một vị trí; `island.hide()`/`dudu:uth:check` là API dự phòng; `setExpanded` bỏ qua `height`; `Alt+Shift+D` có thể bị chiếm.
+- **E2E:** 49 assertion chỉ trên bundle web + preview widget; **không** kiểm tra Electron, tray, vị trí kéo, DPAPI, form login thật, auto-sync, notifications. Chưa có E2E cho Electron/DPAPI/UTH.
+- **Nền tảng:** Windows x64; macOS/Linux chưa kiểm thử; chưa ký số, chưa auto-update; `package:win` tạo thư mục portable (không phải installer); bản **0.2.0** đã đóng gói tại `release/DuDu × UTH-win32-x64/` (01:28 23/12/2026).
+- **Tồn dư v2:** `greetingFor` vẫn dùng giờ địa phương của máy cho “Khuya rồi” dù format ngày dùng `Asia/Ho_Chi_Minh`; `dudu-wordmark.svg` chưa dùng trong UI; `scripts/make-icons.py` trỏ `extension/icons` cũ; `docs/QA_REPORT.md` đã là **QA v2** (89 test/49 assertion; 0 P0/P1/P2 sau re-check 01:27 — 3 P2 nhỏ đã sửa); `docs/design/DESIGN_NOTES_V2.md` phần concept giữ nguyên (phần “Triển khai thực tế” ghi khác biệt; Figma v2.1 ở `figma/v2-impl/`); `src/styles.css` còn token/theme v1 bị `v2.css` đè.
+- **Bảo mật dữ liệu:** snapshot/JSON không mã hoá; tài khoản đã lưu chỉ mã hoá bằng OS (DPAPI); cookie phiên trong `persist:uth`; xem `PRIVACY.md`.
+- **Một tài khoản / một học kỳ / một snapshot:** chưa hỗ trợ nhiều tài khoản (một `uth-account.bin`, một partition) hay lịch sử nhiều học kỳ.
+- **Không state manager / router library:** đơn giản nhưng state lớn dần; CSS hai tầng.
 
-## 15. Bản đồ mã nguồn
+## 17. Bản đồ mã nguồn
 
 | Đường dẫn | Trách nhiệm |
 | --- | --- |
-| `electron/main.ts` | Vòng đời app; protocol `dudu://app`; cửa sổ widget/dashboard/login; vị trí & kích thước widget (`island-window.json`); tray; phím tắt; IPC; thông báo; login flow; gộp sync |
-| `electron/preload.ts` | `contextBridge.exposeInMainWorld('dudu', …)` — island, uth, notify, onCommand |
-| `electron/uth.ts` | Phiên `persist:uth`; `checkUthAuth`, `syncUth`, `logoutUth`; `uthFetch` (timeout 25 s, HTTP status), Moodle AJAX, báo cáo điểm, lịch; `linkedom` |
-| `island.html` | Entry HTML của widget vuông |
-| `index.html` | Entry HTML của dashboard |
-| `src/island/main.tsx` | Mount React cho widget |
-| `src/island/IslandApp.tsx` | Toàn bộ UI/state/hành vi của widget vuông + nhắc deadline |
-| `src/island/island.css` | Style widget (nền tối, trong suốt, kéo cửa sổ, hai state gọn/chi tiết, responsive, reduced motion) |
-| `src/App.tsx` | State snapshot dashboard, routing, sync/login, modal, toast, command palette, ghi phút học |
-| `src/main.tsx` | Mount dashboard + ErrorBoundary + font/CSS |
-| `src/types.ts` | Kiểu dữ liệu (Snapshot, Course, Desktop*Result, UthSyncPayload…) |
-| `src/styles.css` | Design tokens + toàn bộ giao diện dashboard responsive |
-| `src/screens/Dashboard.tsx` | Tổng quan, KPI, radar, nhịp học, CTA Planner |
-| `src/screens/Courses.tsx` | Danh sách + lọc/tìm môn |
-| `src/screens/CourseDetail.tsx` | Bảng đầu điểm, kế hoạch kéo điểm, lịch môn, nhãn quá hạn |
-| `src/screens/Grades.tsx` | KPI điểm, “Cần cải thiện”, bảng đầu điểm, nhãn quá hạn |
-| `src/screens/CalendarPage.tsx` | Tuần, deadline 4 tab (Sắp tới/Quá hạn/Tất cả/Đã xong), thêm deadline, tick task |
-| `src/screens/Planner.tsx` | Kịch bản GPA, slider, lưu kịch bản, đặt mục tiêu |
-| `src/screens/Settings.tsx` | Cài đặt, kết nối UTH (đăng nhập/đồng bộ/đăng xuất), export/import JSON, khôi phục mẫu |
-| `src/components/Navigation.tsx` | Sidebar, topbar, mobile nav, brand |
-| `src/components/CommandPalette.tsx` | Tìm nhanh Ctrl K |
-| `src/components/ErrorBoundary.tsx` | Màn hình lỗi render + tải lại/khôi phục dữ liệu mẫu |
-| `src/components/ui.tsx` | Ring, Sparkline, ProgressBar, Modal, PriorityBadge, DemoBadge… |
-| `src/lib/analytics.ts` | Công thức GPA, sức khoẻ, ưu tiên, nhịp học (quá hạn không suy thành `missing`) |
-| `src/lib/date.ts` | Định dạng ngày/giờ VN, tuần, streak helpers |
-| `src/lib/routes.ts` | Parse hash → view |
-| `src/lib/storage.ts` | `isSnapshot` sâu (gồm ngày), load/save/subscribe `localStorage`, `mergeUthPayload` |
-| `src/lib/desktop.ts` | Kiểu `window.dudu`, `isDesktopApp`, `requestUthSync`, `requestUthLogin` |
-| `src/lib/uthParser.ts` | Parser thuần cho Moodle (bảng điểm, tên môn, link, lịch; bỏ `open`; không suy `missing`) |
-| `src/data/demo.ts` | Fixture minh hoạ có ngày tương đối |
-| `scripts/build-electron.mjs` | Bundle main + preload → `dist-electron/` |
-| `scripts/e2e-smoke.mjs` | E2E smoke cho bundle web dashboard |
-| `scripts/package-app.mjs` | Đóng gói portable Windows x64 bằng `@electron/packager` |
-| `scripts/screenshot.mjs` | Chụp ảnh docs/screenshots/01…10 (widget preview 400/520) |
-| `tests/` | Vitest + jsdom: analytics (27), storage (13), uthParser (29); fixture Moodle |
-| `docs/design/` | Figma exports (07–08 widget vuông; 05–06 tham khảo), `reference-pinterest.webp`, DESIGN_NOTES/BRIEF |
-| `docs/screenshots/` | 01…08 dashboard/mobile, 09–10 widget preview |
-| `docs/PRIVACY.md` | Quyền riêng tư & bảo mật |
+| `electron/main.ts` | Vòng đời; protocol `dudu://app`; widget/dashboard/login; vị trí & kích thước widget (`island-window.json`); tray/phím tắt; IPC (sync, login-password, account, logout, openExternal, notify); `syncWithAutoLogin`; `syncInFlight` |
+| `electron/preload.ts` | `contextBridge` → `window.dudu` (island, uth + `loginWithPassword`/`account`, notify, openExternal, onCommand) |
+| `electron/uth.ts` | `persist:uth`; `checkUthAuth`; `loginWithCredentials` (Moodle form + logintoken, **logout phiên cũ trước**); `loginUth`; `syncUth` (report, coursesOk/Failed/Empty, calendar −120/+180 ngày + phân trang `aftereventid` ≤ 12×50, dedupe task môn+tên, profile identity); `logoutUth` |
+| `electron/credentials.ts` | `saveUthAccount`/`loadUthAccount`/`clearUthAccount`/`getUthAccountHint` — safeStorage/DPAPI → `userData/uth-account.bin` |
+| `src/island/IslandApp.tsx` | Widget gọn/chi tiết v2: việc tiếp theo + quick actions + **Hoàn tác từng item**; sync line/changes; auto-sync 10′ (chung `busyRef` + `setBusy`, bỏ qua khi `needsLogin`/demo pin, `autoLoginFailed` → dừng, clear `needsLogin` khi snapshot mới, notice dùng `response.message`); reminders (fresh trước slice 3); login/sync |
+| `src/island/island.css` | Theme widget v2, vùng kéo, 2 state, reduced motion |
+| `src/screens/Tonight.tsx` + `src/lib/studyPlan.ts` | UI & thuật toán “Tối nay học gì?” (30/60/90/120; block/deferred/buffer) |
+| `src/lib/syncDiff.ts` | `buildSyncChanges` — “Có gì mới trên UTH?” (bỏ báo hạn cho điểm đã chấm, bỏ task đã được đầu điểm đại diện, “lên/xuống”) |
+| `src/lib/storage.ts` | `isSnapshot` (sync/attention), load/save/subscribe, `DEMO_PIN_KEY`, `mergeUthPayload` tin cậy (giữ môn lỗi/rỗng, mượn `dueAt`/`url` khi thiếu kể cả `calendarOk=true`, task last-known-good + `coveredByAssessment`, credits đã sửa, `updatedCount`, sync metadata, changes — **giữ `changes` khi merge cùng `sync.at`**, dọn dismissals) |
+| `src/lib/analytics.ts` | `computeGpa`, `computeHealth`, `getLowAssessments` (weight>0), `getWeakestLowAssessments` (1/môn), `getAttentionItems` (xếp hạng 24h→72h→quá hạn→điểm yếu→xa, weakestLow/môn weight>0, dismissals), `getWeekStudy`, `getStudyStreak`, `addStudyMinutes` |
+| `src/lib/date.ts` | Định dạng ngày/giờ VN; `greetingFor` (“Khuya rồi”/“Tối rồi”/…) |
+| `src/types.ts` | `Snapshot.sync/attention`, `SnapshotSync`, `SyncChange`, `UthSyncReport`, `AttentionItem.taskId/url`, `DesktopSyncStatus 'partial'`, `DesktopLoginResult.saved?`, `DesktopSyncResult.autoLoginFailed?` |
+| `src/screens/Dashboard.tsx` | Hero v2, banner partial, “Có gì mới”, KPI (Điểm TB tạm tính, tín chỉ + Sửa, Sức khoẻ tham khảo + coverage), Việc ưu tiên, Điểm cần theo dõi (`getWeakestLowAssessments`), môn, nhịp học, CTA |
+| `src/screens/Settings.tsx` | Mục tiêu; **Tín chỉ môn học** + mục tiêu tín chỉ; Kết nối UTH (cửa sổ/form tài khoản + Ghi nhớ, sync, logout, trạng thái từng nguồn `x/y môn có dữ liệu điểm · z môn chưa có bảng điểm`, warnings); xuất/nhập JSON; khôi phục mẫu (đặt `dudu.demoPinned.v1`); báo lưu đúng theo `result.saved` |
+| `src/App.tsx` | Snapshot state, routing (gồm `tonight`), sync/login, modal, toast, command palette, ghi 25′ |
+| `src/components/Navigation.tsx` | Sidebar v2 “Góc học tập”, avatar/logo, nav thêm “Tối nay học gì”, topbar, mobile nav |
+| `src/components/ErrorBoundary.tsx`, `ui.tsx`, `CommandPalette.tsx` | Lỗi render + reset (khôi phục mẫu cũng đặt `dudu.demoPinned.v1`); UI primitives; Ctrl K |
+| `src/screens/Courses.tsx`, `CourseDetail.tsx`, `Grades.tsx`, `CalendarPage.tsx`, `Planner.tsx` | Các màn v1 đã cập nhật theme/nhãn; `Grades`: KPI “Môn có điểm yếu” + “Cần cải thiện” dùng weakest/môn, bộ lọc “Dưới ngưỡng” đếm đủ; `CalendarPage`: `ignoreDismissals: true` |
+| `src/v2.css` | Nhận diện v2: token `#F6F4ED/#123D32/#07594B/#DDF0AF/#E4F3E8`, hero, KPI, what's-new, Tonight, Settings tín chỉ/tài khoản, responsive |
+| `src/data/demo.ts` | Fixture minh hoạ 6 môn / 18 TC |
+| `public/brand/dudu-avatar.png`, `uth-logo.png`, `dudu-wordmark.svg` | Asset thương hiệu v2 (avatar/logo dùng trong UI; wordmark chưa dùng) |
+| `scripts/build-electron.mjs`, `package-app.mjs`, `screenshot.mjs`, `e2e-smoke.mjs`, `make-icons.py` | Build/đóng gói/ảnh/E2E/icon |
+| `tests/*.test.ts`, `tests/fixtures/` | 89 test: analytics 27, storage 13, uthParser 29, v2 20 |
+| `docs/design/DESIGN_NOTES_V2.md`, `docs/design/figma/v2/`, `docs/design/figma/v2-impl/` | Concept v2 + mục “Triển khai thực tế so với concept”; ảnh Figma v2.1 khớp triển khai (4 frame; page node 36-105) |
+| `docs/screenshots/01…11` | Ảnh thực tế v2 |
+| `docs/PRIVACY.md`, `docs/QA_REPORT.md` | Quyền riêng tư v2; QA v2 (23/12/2026; re-check 01:27: 0 P0/P1/P2; 3 P2 nhỏ đã sửa) |
 | `.github/workflows/ci.yml` | CI: typecheck, test, build, E2E, artifact |
 
-Xem thêm: [README](../README.md) · [PRIVACY](./PRIVACY.md) · [DESIGN_NOTES](./design/DESIGN_NOTES.md).
+Xem thêm: [README](../README.md) · [PRIVACY](./PRIVACY.md) · [DESIGN_NOTES_V2](./design/DESIGN_NOTES_V2.md).

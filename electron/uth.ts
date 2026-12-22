@@ -3,7 +3,9 @@ import { parseHTML } from 'linkedom';
 import type {
   Course,
   DesktopSyncResult,
+  StudentProfile,
   TaskItem,
+  UthSyncReport,
   UthSyncPayload,
 } from '../src/types';
 import {
@@ -124,6 +126,91 @@ export async function checkUthAuth(): Promise<boolean> {
   }
 }
 
+/**
+ * Đăng nhập trực tiếp bằng tài khoản/mật khẩu (Moodle form login + logintoken).
+ * Dùng khi người dùng chọn "Ghi nhớ đăng nhập" hoặc app tự đăng nhập lại bằng
+ * tài khoản đã lưu mã hoá. Không ghi mật khẩu ra log.
+ */
+export async function loginWithCredentials(
+  username: string,
+  password: string,
+): Promise<{ ok: boolean; status: 'logged-in' | 'error'; message: string }> {
+  try {
+    const user = username.trim();
+    if (!user || !password) {
+      return { ok: false, status: 'error', message: 'Tài khoản và mật khẩu không được để trống.' };
+    }
+    // Luôn xác minh đúng cặp tài khoản/mật khẩu vừa nhập. Nếu đang có phiên cũ
+    // (vd. bấm "Đổi tài khoản"), phải xoá phiên trước — không được early-return
+    // "phiên đang hoạt động" rồi lưu một mật khẩu chưa được kiểm chứng.
+    const cleared = await logoutUth();
+    if (!cleared.ok) {
+      return { ok: false, status: 'error', message: cleared.message };
+    }
+    const loginPage = await fetchPage(`${UTH_ORIGIN}/login/index.php`);
+    if (!isLoginPage(loginPage)) {
+      return {
+        ok: false,
+        status: 'error',
+        message: 'Không mở được form đăng nhập UTH để xác minh tài khoản — thử lại giúp mình nhé.',
+      };
+    }
+    const doc = parseDoc(loginPage.text);
+    const token =
+      doc.querySelector('input[name="logintoken"]')?.getAttribute('value') ??
+      loginPage.text.match(/name=["']logintoken["']\s+value=["']([^"']+)["']/)?.[1] ??
+      '';
+    const form = doc.querySelector('form#login') ?? doc.querySelector('form.login-form');
+    const rawAction = form?.getAttribute('action') || `${UTH_ORIGIN}/login/index.php`;
+    const postUrl = new URL(rawAction, loginPage.finalUrl || `${UTH_ORIGIN}/login/index.php`).toString();
+    const params = new URLSearchParams();
+    params.set('username', user);
+    params.set('password', password);
+    if (token) params.set('logintoken', token);
+    if (doc.querySelector('input[name="anchor"]')) params.set('anchor', '');
+
+    const response = await uthFetch(postUrl, {
+      method: 'POST',
+      credentials: 'include',
+      redirect: 'follow',
+      headers: {
+        'Content-Type': 'application/x-www-form-urlencoded',
+        Accept: 'text/html,application/xhtml+xml',
+        Origin: UTH_ORIGIN,
+        Referer: `${UTH_ORIGIN}/login/index.php`,
+      },
+      body: params.toString(),
+    });
+    const text = await response.text();
+    if (response.status >= 400) {
+      return { ok: false, status: 'error', message: `Máy chủ UTH phản hồi lỗi ${response.status} khi đăng nhập.` };
+    }
+    // Lưu ý: session.fetch có thể trả response.url rỗng dù đã follow redirect,
+    // nên ưu tiên nhận biết form đăng nhập trong nội dung trả về.
+    const finalUrl = response.url || '';
+    if ((finalUrl && /\/login(?:\/|\.php|$)/i.test(finalUrl)) || looksLikeLogin(text)) {
+      const respDoc = parseDoc(text);
+      const rawError = cleanText(
+        respDoc.querySelector('.loginerrors .alert, .loginerrors, .alert-danger, [data-region="login-error"]')?.textContent,
+      );
+      return {
+        ok: false,
+        status: 'error',
+        message: rawError
+          ? rawError.slice(0, 240)
+          : 'Sai tài khoản hoặc mật khẩu UTH — kiểm tra lại rồi thử nhé.',
+      };
+    }
+    const confirmed = await checkUthAuth();
+    if (!confirmed) {
+      return { ok: false, status: 'error', message: 'Đăng nhập chưa được xác nhận bởi UTH — thử lại giúp mình nhé.' };
+    }
+    return { ok: true, status: 'logged-in', message: 'Đăng nhập UTH thành công.' };
+  } catch (error) {
+    return { ok: false, status: 'error', message: `Không đăng nhập được UTH: ${stringifyError(error)}` };
+  }
+}
+
 export async function logoutUth(): Promise<{ ok: boolean; message: string }> {
   try {
     const ses = uthSession();
@@ -176,33 +263,112 @@ function extractEvents(data: unknown): MoodleCalendarEvent[] | null {
   return null;
 }
 
-async function getCalendarEvents(sesskey: string, warnings: string[]): Promise<MoodleCalendarEvent[]> {
-  const nowSec = Math.floor(Date.now() / 1000);
-  const attempts: Array<[string, Record<string, unknown>]> = [
-    [
-      'core_calendar_get_action_events_by_timesort',
-      {
-        timesortfrom: nowSec - 86_400,
-        timesortto: nowSec + 45 * 86_400,
-        aftereventid: 0,
-        limitnum: 100,
-        limittononsuspendedevents: true,
-      },
-    ],
-    ['core_calendar_get_calendar_upcoming_view', { courseid: 0, categoryid: 0 }],
-  ];
-  const errors: string[] = [];
-  for (const [method, args] of attempts) {
-    try {
-      const data = await moodleAjax<unknown>(sesskey, method, args);
-      const events = extractEvents(data);
-      if (events?.length) return events;
-    } catch (error) {
-      errors.push(stringifyError(error));
+function normalizeCalendarEvents(events: MoodleCalendarEvent[]): MoodleCalendarEvent[] {
+  return events.map((event) => {
+    const courseId = event.courseid ?? event.course?.id;
+    const actionUrl = event.action?.url;
+    return {
+      ...event,
+      ...(courseId != null ? { courseid: courseId } : {}),
+      ...(actionUrl && !event.url ? { url: actionUrl } : {}),
+    };
+  });
+}
+
+interface CalendarFetchResult {
+  events: MoodleCalendarEvent[];
+  ok: boolean;
+  error?: string;
+}
+
+/**
+ * Lấy action events theo cửa sổ thời gian, phân trang bằng aftereventid.
+ * Moodle giới hạn limitnum ≤ 50, nên một lần gọi không đủ cho cả học kỳ.
+ */
+async function fetchActionEventsByTimesort(sesskey: string, fromSec: number, toSec: number): Promise<MoodleCalendarEvent[]> {
+  const byId = new Map<string, MoodleCalendarEvent>();
+  let afterEventId = 0;
+  for (let page = 0; page < 12; page += 1) {
+    const data = await moodleAjax<unknown>(sesskey, 'core_calendar_get_action_events_by_timesort', {
+      timesortfrom: fromSec,
+      timesortto: toSec,
+      aftereventid: afterEventId,
+      limitnum: 50,
+      limittononsuspendedevents: true,
+    });
+    const batch = extractEvents(data);
+    if (batch === null) throw new Error('phản hồi không có danh sách sự kiện.');
+    if (!batch.length) break;
+    for (const event of batch) {
+      const key =
+        event.id != null
+          ? String(event.id)
+          : `${event.name ?? event.activityname ?? ''}|${event.timesort ?? event.timestart ?? ''}|${event.courseid ?? event.course?.id ?? ''}`;
+      byId.set(key, event);
     }
+    if (batch.length < 50) break;
+    const lastId = Number(batch[batch.length - 1].id);
+    // Không có id để phân trang (hoặc server lặp lại trang cũ) → dừng tránh lặp vô hạn.
+    if (!Number.isFinite(lastId) || lastId === afterEventId) break;
+    afterEventId = lastId;
   }
-  if (errors.length) warnings.push(`Không lấy được lịch/deadline từ UTH: ${errors[0]}`);
-  return [];
+  return [...byId.values()];
+}
+
+async function getCalendarEvents(sesskey: string, warnings: string[]): Promise<CalendarFetchResult> {
+  const nowSec = Math.floor(Date.now() / 1000);
+  const errors: string[] = [];
+  try {
+    // Lùi 120 ngày để vẫn thấy deadline quá hạn trong học kỳ; tiến 180 ngày để thấy đồ án cuối kỳ.
+    // Trước đây chỉ lùi 1 ngày nên deadline quá hạn >1 ngày biến mất sau lần đồng bộ kế tiếp.
+    const events = await fetchActionEventsByTimesort(sesskey, nowSec - 120 * 86_400, nowSec + 180 * 86_400);
+    return { events: normalizeCalendarEvents(events), ok: true };
+  } catch (error) {
+    errors.push(stringifyError(error));
+  }
+  try {
+    const data = await moodleAjax<unknown>(sesskey, 'core_calendar_get_calendar_upcoming_view', {
+      courseid: 0,
+      categoryid: 0,
+    });
+    const events = extractEvents(data);
+    if (events) return { events: normalizeCalendarEvents(events), ok: true };
+    errors.push('core_calendar_get_calendar_upcoming_view: phản hồi không có danh sách sự kiện.');
+  } catch (error) {
+    errors.push(stringifyError(error));
+  }
+  const error = errors[0] || 'Không rõ lỗi lịch UTH.';
+  warnings.push(`Không lấy được lịch/deadline từ UTH: ${error}`);
+  return { events: [], ok: false, error };
+}
+
+function initialsFromName(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (!parts.length) return '?';
+  if (parts.length === 1) return parts[0].slice(0, 2).toLocaleUpperCase('vi');
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toLocaleUpperCase('vi');
+}
+
+/** Lấy tên/chữ viết tắt thật từ trang hồ sơ UTH (best-effort, không chặn sync nếu lỗi). */
+async function fetchProfileIdentity(): Promise<Partial<StudentProfile>> {
+  try {
+    const page = await fetchPage(`${UTH_ORIGIN}/user/profile.php`);
+    if (isLoginPage(page)) return {};
+    const doc = parseDoc(page.text);
+    const heading = cleanText(
+      doc.querySelector('.page-header-headings h3, .page-header-headings h1, .page-header-headings h2')?.textContent,
+    );
+    let name = heading;
+    if (!name || /hồ sơ|profile|người dùng|user/i.test(name)) {
+      const titleName = cleanText(doc.title).split(':')[0]?.trim() ?? '';
+      if (titleName && titleName.length <= 80 && !/hồ sơ|profile|người dùng|user/i.test(titleName)) name = titleName;
+    }
+    if (!name || name.length < 2 || name.length > 80) return {};
+    const initials = cleanText(doc.querySelector('.userinitials')?.textContent) || initialsFromName(name);
+    return { name, initials: initials.slice(0, 4) };
+  } catch {
+    return {};
+  }
 }
 
 function normalizeName(text: string): string {
@@ -244,6 +410,9 @@ export async function syncUth(): Promise<DesktopSyncResult> {
     }
 
     const courses: Course[] = [];
+    const okCourseIds: string[] = [];
+    const failedCourseIds: string[] = [];
+    const emptyCourseIds: string[] = [];
     for (let i = 0; i < links.length; i += 1) {
       const link = links[i];
       const cleaned = cleanCourseTitle(link.fullname, link.shortname || link.idnumber);
@@ -266,7 +435,9 @@ export async function syncUth(): Promise<DesktopSyncResult> {
         // Bảng điểm Moodle không có số tín chỉ → tạm tính 1 tín chỉ/môn.
         course.creditsEstimated = true;
         course.shortName = cleaned.name || course.name;
+        okCourseIds.push(link.id);
         if (!report.rows.length) {
+          emptyCourseIds.push(link.id);
           warnings.push(`Môn ${cleaned.name || link.fullname}: không đọc được bảng điểm (có thể môn chưa bật báo cáo điểm).`);
         }
         courses.push(course);
@@ -274,6 +445,7 @@ export async function syncUth(): Promise<DesktopSyncResult> {
         if (error instanceof LoginRequiredError) {
           return { ok: false, status: 'need-login', message: error.message };
         }
+        failedCourseIds.push(link.id);
         warnings.push(`Môn ${cleaned.name || link.fullname}: ${stringifyError(error)}`);
       }
     }
@@ -289,16 +461,22 @@ export async function syncUth(): Promise<DesktopSyncResult> {
       };
     }
     warnings.push('LMS không cung cấp số tín chỉ: mỗi môn đang được tạm tính 1 tín chỉ trong GPA.');
+    if (failedCourseIds.length) {
+      warnings.push(
+        `Không đọc được ${failedCourseIds.length}/${links.length} môn — dữ liệu cũ của các môn đó (nếu có) sẽ được giữ lại.`,
+      );
+    }
 
-    const events = await getCalendarEvents(sesskey, warnings);
+    const calendar = await getCalendarEvents(sesskey, warnings);
+    const events = calendar.events;
     const enriched = events.length ? enrichAssessmentsWithEvents(courses, events) : courses;
     const tasks: TaskItem[] = tasksFromCalendarEvents(events).filter((task) => {
       const course = enriched.find((item) => item.id === task.courseId);
       if (!course) return true;
       const key = normalizeName(task.title);
-      return !course.assessments.some(
-        (assessment) => assessment.dueAt === task.dueAt && normalizeName(assessment.name) === key,
-      );
+      // Event trùng tên với một đầu điểm (kể cả đã chấm) được đại diện bởi assessment đó;
+      // không tạo thêm task "quá hạn" riêng chỉ vì dueAt lệch vài giây hoặc đã có điểm.
+      return !course.assessments.some((assessment) => normalizeName(assessment.name) === key);
     });
 
     let term: string | undefined;
@@ -310,24 +488,43 @@ export async function syncUth(): Promise<DesktopSyncResult> {
       }
     }
     const termLabel = termLabelFromCode(term);
-    const profile: UthSyncPayload['profile'] = {};
+    const identity = await fetchProfileIdentity();
+    const profile: UthSyncPayload['profile'] = { ...identity };
     if (term) profile.term = term;
     if (termLabel) profile.termLabel = termLabel;
     profile.university = 'UTH';
 
-    const scored = courses.filter((course) => course.assessments.some((a) => a.score != null)).length;
+    const at = new Date().toISOString();
+    const report: UthSyncReport = {
+      at,
+      coursesTotal: links.length,
+      coursesOk: okCourseIds,
+      coursesFailed: failedCourseIds,
+      coursesEmpty: emptyCourseIds,
+      calendarOk: calendar.ok,
+      ...(calendar.error ? { calendarError: calendar.error } : {}),
+      profileOk: Boolean(identity.name),
+    };
+    const partial = failedCourseIds.length > 0 || !calendar.ok;
+    const scoredWeighted = courses.filter(
+      (course) => course.assessments.some((a) => a.weight > 0 && a.score != null),
+    ).length;
     const payload: UthSyncPayload = {
       source: 'uth',
-      syncedAt: new Date().toISOString(),
+      syncedAt: at,
       courses: enriched,
       tasks,
       profile,
       warnings,
+      report,
     };
+    const scope = partial
+      ? `một phần · ${okCourseIds.length}/${links.length} môn${calendar.ok ? '' : ' · lịch chưa cập nhật'}`
+      : `${links.length} môn`;
     return {
       ok: true,
-      status: 'synced',
-      message: `Đã đồng bộ ${courses.length} môn từ UTH (${scored} môn có điểm)${warnings.length ? ` · ${warnings.length} cảnh báo nhỏ` : ''}.`,
+      status: partial ? 'partial' : 'synced',
+      message: `Đã đồng bộ ${scope} từ UTH (${scoredWeighted} môn có điểm trọng số)${warnings.length ? ` · ${warnings.length} cảnh báo nhỏ` : ''}.`,
       payload,
     };
   } catch (error) {

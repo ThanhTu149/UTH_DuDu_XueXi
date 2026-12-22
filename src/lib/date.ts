@@ -100,10 +100,11 @@ export function formatRelativeSync(iso: string, now: Date = new Date()): string 
 
 export function greetingFor(date: Date): string {
   const hour = date.getHours();
+  if (hour < 5) return 'Khuya rồi';
   if (hour < 11) return 'Chào buổi sáng';
   if (hour < 14) return 'Chào buổi trưa';
   if (hour < 18) return 'Chào buổi chiều';
-  return 'Tối vui vẻ';
+  return 'Tối rồi';
 }
 
 export function formatMinutes(minutes: number): string {
