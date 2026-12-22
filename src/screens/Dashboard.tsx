@@ -1,0 +1,403 @@
+import {
+  ArrowRight,
+  ArrowUpRight,
+  BookMarked,
+  CalendarDays,
+  CheckCircle2,
+  Flame,
+  GraduationCap,
+  ListChecks,
+  Plus,
+  ShieldCheck,
+  Sprout,
+  Target,
+} from 'lucide-react';
+import type { Snapshot } from '../types';
+import {
+  computeGpa,
+  computeHealth,
+  getAttentionItems,
+  getLowAssessments,
+  getStudyStreak,
+  getWeekStudy,
+  healthCopy,
+  statsMap,
+  type AttentionItem,
+  type CourseStats,
+} from '../lib/analytics';
+import {
+  addDays,
+  formatDayMonth,
+  formatLongDate,
+  formatMinutesWords,
+  formatTimeVN,
+  greetingFor,
+  localDateKey,
+  round1,
+  startOfWeek,
+} from '../lib/date';
+import {
+  CourseGlyph,
+  DemoBadge,
+  PriorityBadge,
+  ProgressBar,
+  Ring,
+  Sparkline,
+  StatusPill,
+} from '../components/ui';
+
+function statusColor(stats: CourseStats): string {
+  if (stats.status === 'good') return 'var(--mint)';
+  if (stats.status === 'watch') return 'var(--amber)';
+  if (stats.status === 'risk') return 'var(--coral)';
+  return 'var(--line-strong)';
+}
+
+function attentionHref(item: AttentionItem): string {
+  if (item.courseId && item.targetView === 'course') return `#/courses/${item.courseId}`;
+  if (item.targetView === 'grades') return '#/grades';
+  if (item.targetView === 'calendar') return '#/calendar';
+  return '#/overview';
+}
+
+function weekTotalLabel(total: number, goal: number): { total: string; goal: string } {
+  return { total: formatMinutesWords(total), goal: formatMinutesWords(goal) };
+}
+
+export function Dashboard({
+  snapshot,
+  onLogStudy,
+}: {
+  snapshot: Snapshot;
+  onLogStudy: (minutes: number) => void;
+}) {
+  const now = new Date();
+  const stats = statsMap(snapshot);
+  const gpa = computeGpa(snapshot, stats);
+  const health = computeHealth(snapshot, now);
+  const hasGrades = gpa.gpa10 != null;
+  const healthValue = hasGrades ? health : null;
+  const healthLabel = hasGrades ? healthCopy(health) : 'Chưa có điểm';
+  const creditsEstimated = snapshot.courses.some((course) => course.creditsEstimated);
+  const attention = getAttentionItems(snapshot, now);
+  const important = attention.filter((item) => item.priority === 'urgent' || item.priority === 'high');
+  const lows = getLowAssessments(snapshot);
+  const threshold = snapshot.settings.lowGradeThreshold;
+  const first = snapshot.profile.name.trim().split(/\s+/).slice(-1)[0] || snapshot.profile.name;
+  const creditsPct = snapshot.profile.creditsGoal
+    ? Math.round((gpa.credits / snapshot.profile.creditsGoal) * 100)
+    : 0;
+  const gpaDelta = gpa.gpa10 == null ? null : gpa.gpa10 - snapshot.settings.targetGpa;
+  const gpaDeltaText =
+    gpaDelta == null
+      ? 'Chưa có điểm'
+      : Math.abs(gpaDelta) < 0.05
+        ? 'đúng mục tiêu'
+        : `${gpaDelta > 0 ? '+' : '−'}${Math.abs(gpaDelta).toFixed(1)}`;
+  const week = getWeekStudy(snapshot, now);
+  const streak = getStudyStreak(snapshot, now);
+  const weekGoal = snapshot.settings.weeklyStudyGoalMinutes || 480;
+  const { total: weekTotal, goal: weekGoalLabel } = weekTotalLabel(week.total, weekGoal);
+  const todayKey = localDateKey(now);
+  const plannedPerDay = Math.max(20, Math.round(weekGoal / 7 / 5) * 5);
+  const maxBar = Math.max(
+    ...week.days.map((day) => Math.max(day.minutes, day.date > todayKey ? plannedPerDay : 0)),
+    1,
+  );
+  const weekEnd = addDays(startOfWeek(now), 7).getTime();
+  const urgentDeadlinesThisWeek = attention.filter(
+    (item) =>
+      (item.kind === 'deadline' || item.kind === 'missing') &&
+      item.dueAt &&
+      new Date(item.dueAt).getTime() < weekEnd &&
+      (item.priority === 'urgent' || item.priority === 'high'),
+  ).length;
+  const smartTarget = round1(
+    Math.min(10, Math.max(snapshot.settings.targetGpa, (gpa.gpa10 ?? snapshot.settings.targetGpa) + 0.2)),
+  );
+  const gpa10 = gpa.gpa10;
+  const sparkValues = gpa10 == null
+    ? [0, 0, 0, 0, 0]
+    : [0.5, 0.3, 0.35, 0.2, 0.12, 0.05, 0].map((offset) => gpa10 - offset);
+
+  return (
+    <div className="page dashboard">
+      <section className="hero">
+        <div className="hero-copy">
+          {snapshot.source === 'demo' ? (
+            <DemoBadge show />
+          ) : (
+            <span className="hero-live-chip">Đã đồng bộ UTH</span>
+          )}
+          <h1 className="hero-greeting">
+            {greetingFor(now)}, {first} <span aria-hidden="true">👋</span>
+          </h1>
+          <p className="hero-meta">
+            {formatLongDate(now)} · {snapshot.profile.termLabel}
+          </p>
+        </div>
+        <div className="hero-health">
+          <Ring
+            size={94}
+            value={healthValue ?? 0}
+            color="#1ed3ad"
+            stroke={8}
+            ariaLabel={healthValue == null ? 'Chưa có điểm để tính sức khỏe học kỳ' : `Sức khỏe học kỳ ${health} trên 100`}
+          >
+            <div className="hero-ring-number">
+              <strong>{healthValue ?? '—'}</strong>
+              {healthValue != null && <span>/100</span>}
+            </div>
+          </Ring>
+          <div className="hero-health-copy">
+            <span className="hero-health-label">Sức khỏe học kỳ</span>
+            <strong className="hero-health-copy-main">{healthLabel}</strong>
+          </div>
+        </div>
+      </section>
+
+      <section className="kpis" aria-label="Chỉ số nhanh">
+        <article className="kpi-card">
+          <div className="kpi-head">
+            <span className="kpi-icon kpi-icon-mint"><Sprout size={16} /></span>
+            <span>Sức khỏe học kỳ</span>
+          </div>
+          <div className="kpi-main">
+            <strong>{healthValue ?? '—'}</strong>
+            {healthValue != null && <span className="kpi-unit">/100</span>}
+          </div>
+          <div className="kpi-sub">{healthLabel}</div>
+          <div className="kpi-side kpi-side-ring">
+            <Ring size={44} value={healthValue ?? 0} stroke={5} track="#e5f4ef" color="var(--mint)" ariaLabel={healthValue == null ? 'Chưa có điểm' : `${health}%`}>
+              <CheckCircle2 size={17} color="var(--mint)" />
+            </Ring>
+          </div>
+        </article>
+
+        <article className="kpi-card">
+          <div className="kpi-head">
+            <span className="kpi-icon kpi-icon-blue"><GraduationCap size={16} /></span>
+            <span>GPA dự kiến</span>
+          </div>
+          <div className="kpi-main">
+            <strong>{gpa.gpa10 == null ? '—' : gpa.gpa10.toFixed(1)}</strong>
+            <span className="kpi-unit">/10</span>
+          </div>
+          <div className="kpi-sub">
+            Mục tiêu {snapshot.settings.targetGpa.toFixed(1)} · {gpaDeltaText}
+          </div>
+          <div className="kpi-side kpi-side-spark">
+            <Sparkline values={sparkValues} width={100} height={40} />
+          </div>
+        </article>
+
+        <article className="kpi-card">
+          <div className="kpi-head">
+            <span className="kpi-icon kpi-icon-lilac"><BookMarked size={16} /></span>
+            <span>Tín chỉ tích luỹ</span>
+          </div>
+          <div className="kpi-main">
+            <strong>{gpa.credits}</strong>
+            <span className="kpi-unit">/{snapshot.profile.creditsGoal}</span>
+          </div>
+          <div className="kpi-sub">
+            {creditsPct}% kế hoạch HK{creditsEstimated ? ' · tín chỉ ước tính' : ''}
+          </div>
+          <div className="kpi-side kpi-side-progress">
+            <ProgressBar value={creditsPct} className="kpi-progress" ariaLabel="Tiến độ tín chỉ" />
+          </div>
+        </article>
+
+        <article className="kpi-card">
+          <div className="kpi-head">
+            <span className="kpi-icon kpi-icon-amber"><ListChecks size={16} /></span>
+            <span>Cần chú ý</span>
+          </div>
+          <div className="kpi-main">
+            <strong>{important.length}</strong>
+            <span className="kpi-unit">việc</span>
+          </div>
+          <div className="kpi-sub">{urgentDeadlinesThisWeek} deadline tuần này</div>
+          <div className="kpi-side kpi-bars" aria-hidden="true">
+            <i /><i /><i />
+          </div>
+        </article>
+      </section>
+
+      <div className="dash-grid">
+        <div className="dash-main">
+          <section className="panel attention-panel">
+            <div className="section-head">
+              <div>
+                <h2 className="section-title">Cần xử lý ngay</h2>
+                <p className="section-sub">Ba việc nên xem trước trong học kỳ.</p>
+              </div>
+              <a className="section-link" href="#/calendar">
+                Xem lịch <ArrowRight size={14} />
+              </a>
+            </div>
+            <div className="attention-list">
+              {attention.slice(0, 3).map((item) => (
+                <a key={item.id} className={`attention-row attention-${item.priority}`} href={attentionHref(item)}>
+                  <PriorityBadge priority={item.priority} />
+                  <span className="attention-main">
+                    <strong>{item.title}</strong>
+                    <small>{item.courseName || 'Hoạt động ngoài môn học'}</small>
+                  </span>
+                  <span className="attention-meta">{item.meta}</span>
+                  <span className="round-arrow" aria-hidden="true"><ArrowUpRight size={14} /></span>
+                </a>
+              ))}
+              {attention.length === 0 && (
+                <div className="attention-empty">
+                  <CheckCircle2 size={20} /> Mọi thứ đang trong tầm kiểm soát. Nghỉ một chút nhé!
+                </div>
+              )}
+            </div>
+          </section>
+
+          <section className="courses-section">
+            <div className="section-head section-head-tight">
+              <div className="section-title-line">
+                <h2 className="section-title">Môn học của tôi</h2>
+                <span className="count-pill">{snapshot.courses.length} môn</span>
+              </div>
+              <a className="section-link" href="#/courses">
+                Tất cả môn học <ArrowRight size={14} />
+              </a>
+            </div>
+            <div className="course-grid">
+              {snapshot.courses.map((course) => {
+                const st = stats[course.id];
+                const score = st?.score;
+                const progress = st?.progress ?? 0;
+                return (
+                  <a key={course.id} className="course-card" href={`#/courses/${course.id}`}>
+                    <div className="course-card-head">
+                      <CourseGlyph tone={course.tone} />
+                      <span className="course-code">
+                        {course.code} · {/HK\s*(II|2)/i.test(snapshot.profile.term) ? 'HK II' : 'HK I'}
+                      </span>
+                      <ArrowUpRight size={15} className="course-card-arrow" />
+                    </div>
+                    <h3>{course.name}</h3>
+                    <p className="course-note">
+                      {course.highlight ||
+                        (st?.nextAssessment
+                          ? `Sắp tới: ${st.nextAssessment.name}`
+                          : st?.score != null
+                            ? `Điểm hiện tại · ${st.score.toFixed(1)}/10`
+                            : 'Chưa có đầu điểm')}
+                    </p>
+                    <div className="course-result">
+                      <span className="course-score">
+                        {score == null ? '—' : score.toFixed(1)}
+                        <small>/10</small>
+                      </span>
+                      <StatusPill status={st?.status ?? 'none'} label={st?.label} />
+                    </div>
+                    <ProgressBar value={progress} color={statusColor(st ?? { status: 'none' } as CourseStats)} ariaLabel={`Tiến độ ${course.name}`} />
+                    <div className="course-progress-label">{progress}% hoàn thành</div>
+                  </a>
+                );
+              })}
+            </div>
+          </section>
+        </div>
+
+        <aside className="dash-rail">
+          <section className="panel radar-panel">
+            <div className="section-head section-head-tight">
+              <div>
+                <h2 className="section-title">Radar điểm số</h2>
+                <p className="section-sub">Đầu điểm dưới ngưỡng {threshold.toFixed(1)}</p>
+              </div>
+            </div>
+            <div className="radar-list">
+              {lows.slice(0, 3).map((row) => (
+                <a key={row.assessment.id} className="radar-row" href={`#/courses/${row.courseId}`}>
+                  <div className="radar-top">
+                    <span className="radar-name">{row.courseName} · {row.assessment.name}</span>
+                    <strong>{row.score10.toFixed(1)}</strong>
+                  </div>
+                  <div className="radar-bar">
+                    <ProgressBar
+                      value={row.score10 * 10}
+                      color={row.score10 < threshold - 1 ? 'var(--coral)' : 'var(--amber)'}
+                      ariaLabel={`${row.assessment.name} ${row.score10.toFixed(1)} trên 10`}
+                    />
+                    <span className="radar-mark" style={{ left: `${threshold * 10}%` }} aria-hidden="true" />
+                  </div>
+                  <small>Cần +{Math.max(0, threshold - row.score10).toFixed(1)} điểm</small>
+                </a>
+              ))}
+              {lows.length === 0 && <p className="muted-note">Chưa có đầu điểm nào dưới ngưỡng. Ngon lành!</p>}
+            </div>
+            <a className="section-link radar-link" href="#/grades">
+              Xem điểm số <ArrowRight size={14} />
+            </a>
+          </section>
+
+          <section className="panel rhythm-panel">
+            <div className="section-head section-head-tight">
+              <h2 className="section-title">Nhịp học tuần này</h2>
+              {streak > 0 && (
+                <span className="streak-pill">
+                  <Flame size={12} /> Chuỗi {streak} ngày
+                </span>
+              )}
+            </div>
+            <p className="rhythm-total">
+              <strong>{weekTotal}</strong> / {weekGoalLabel}
+            </p>
+            <div className="rhythm-chart" role="img" aria-label={`Biểu đồ thời gian học tuần này, tổng ${weekTotal}`}>
+              {week.days.map((day) => {
+                const futureWithNoLog = day.date > todayKey && day.minutes === 0;
+                const actualHeight = Math.round((day.minutes / maxBar) * 100);
+                const planHeight = futureWithNoLog ? Math.round((plannedPerDay / maxBar) * 100) : 0;
+                return (
+                  <div className={`rhythm-col${day.isToday ? ' rhythm-col-today' : ''}`} key={day.date}>
+                    <div className="rhythm-bar-area">
+                      {futureWithNoLog && <span className="rhythm-bar rhythm-bar-plan" style={{ height: `${planHeight}%` }} />}
+                      {!futureWithNoLog && day.minutes > 0 && (
+                        <span className="rhythm-bar rhythm-bar-actual" style={{ height: `${Math.max(4, actualHeight)}%` }} />
+                      )}
+                    </div>
+                    <span className="rhythm-day">{day.label}</span>
+                  </div>
+                );
+              })}
+            </div>
+            <div className="rhythm-legend">
+              <span><i className="legend-dot legend-dot-actual" /> Đã ghi</span>
+              <span><i className="legend-dot legend-dot-plan" /> Kế hoạch</span>
+              <button type="button" className="link-button rhythm-log" onClick={() => onLogStudy(25)}>
+                <Plus size={12} /> Ghi 25 phút
+              </button>
+            </div>
+          </section>
+
+          <section className="planner-cta">
+            <div className="planner-cta-icon"><Target size={22} /></div>
+            <div className="planner-cta-copy">
+              <h3>Muốn kéo GPA lên {smartTarget.toFixed(1)}?</h3>
+              <p>Kéo thanh để thử mức điểm mới cho từng môn.</p>
+            </div>
+            <a className="btn btn-primary planner-cta-button" href="#/planner">
+              <ArrowRight size={16} /> Thử kịch bản điểm
+            </a>
+          </section>
+        </aside>
+      </div>
+
+      <footer className="page-foot">
+        <span className="page-foot-left">
+          <ShieldCheck size={15} /> Chưa nộp gì lên máy chủ. Dữ liệu nằm trên máy bạn.
+        </span>
+        <span>
+          Đồng bộ lần cuối · {formatTimeVN(snapshot.syncedAt)}, {formatDayMonth(snapshot.syncedAt)}/{new Date(snapshot.syncedAt).getFullYear()}
+        </span>
+      </footer>
+    </div>
+  );
+}

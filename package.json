@@ -1,0 +1,53 @@
+{
+  "name": "dudu-x-uth",
+  "version": "0.1.0",
+  "private": true,
+  "description": "DuDu x UTH — widget vuông nổi bên trái màn hình theo dõi tiến độ học tập cho sinh viên UTH.",
+  "type": "module",
+  "main": "dist-electron/main.cjs",
+  "license": "MIT",
+  "author": "Lê Thanh Tú",
+  "homepage": "https://github.com/ThanhTu149/UTH_DuDu_XueXi",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/ThanhTu149/UTH_DuDu_XueXi.git"
+  },
+  "scripts": {
+    "dev": "vite --host 127.0.0.1",
+    "build": "tsc --noEmit && vite build && node scripts/build-electron.mjs",
+    "build:electron": "node scripts/build-electron.mjs",
+    "prestart": "npm run build",
+    "start": "electron .",
+    "preview": "vite preview --host 127.0.0.1",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:e2e": "node scripts/e2e-smoke.mjs",
+    "screenshots": "node scripts/screenshot.mjs",
+    "package:win": "node scripts/package-app.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@fontsource/be-vietnam-pro": "^5.3.1",
+    "@fontsource/jetbrains-mono": "^5.3.1",
+    "linkedom": "^0.18.15",
+    "lucide-react": "^1.95.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@electron/packager": "^20.3.1",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.4.0",
+    "electron": "^45.8.2",
+    "esbuild": "^0.28.2",
+    "jsdom": "^31.3.0",
+    "playwright-core": "^1.66.1",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.5",
+    "vitest": "^5.1.2"
+  }
+}

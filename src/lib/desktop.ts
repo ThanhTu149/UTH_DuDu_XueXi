@@ -1,0 +1,75 @@
+import type { DesktopLoginResult, DesktopSyncResult } from '../types';
+
+export interface DesktopBridge {
+  isElectron: true;
+  platform: string;
+  appVersion: string;
+  island: {
+    setExpanded(expanded: boolean, height?: number): Promise<void>;
+    openDashboard(hash?: string): Promise<void>;
+    hide(): Promise<void>;
+  };
+  uth: {
+    sync(): Promise<DesktopSyncResult>;
+    login(): Promise<DesktopLoginResult>;
+    check(): Promise<{ loggedIn: boolean }>;
+    logout(): Promise<{ ok: boolean; message: string }>;
+  };
+  notify(payload: { title: string; body: string }): Promise<void>;
+  onCommand(callback: (command: string) => void): () => void;
+}
+
+declare global {
+  interface Window {
+    dudu?: DesktopBridge;
+  }
+}
+
+export function isDesktopApp(): boolean {
+  return typeof window !== 'undefined' && !!window.dudu?.isElectron;
+}
+
+export function desktopBridge(): DesktopBridge | undefined {
+  return typeof window !== 'undefined' ? window.dudu : undefined;
+}
+
+export async function requestUthSync(): Promise<DesktopSyncResult> {
+  const bridge = desktopBridge();
+  if (!bridge) {
+    return {
+      ok: false,
+      status: 'not-desktop',
+      message:
+        'Bản web đang mở chỉ là bản xem thử. Mở ứng dụng desktop DuDu x UTH (npm start) để đồng bộ dữ liệu thật từ courses.ut.edu.vn.',
+    };
+  }
+  try {
+    return await bridge.uth.sync();
+  } catch (error) {
+    return {
+      ok: false,
+      status: 'error',
+      message: error instanceof Error ? error.message : String(error),
+    };
+  }
+}
+
+export async function requestUthLogin(): Promise<DesktopLoginResult> {
+  const bridge = desktopBridge();
+  if (!bridge) {
+    return {
+      ok: false,
+      status: 'not-desktop',
+      message: 'Đăng nhập UTH chỉ có trong ứng dụng desktop DuDu x UTH.',
+    };
+  }
+  try {
+    return await bridge.uth.login();
+  } catch (error) {
+    return {
+      ok: false,
+      status: 'error',
+      message: error instanceof Error ? error.message : String(error),
+    };
+  }
+}

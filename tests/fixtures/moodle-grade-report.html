@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Báo cáo người dùng: Kinh tế chính trị Mác - Lênin</title>
+  </head>
+  <body class="path-grade">
+    <!-- Bảng điều hướng phụ: không được chọn nhầm làm bảng điểm chính. -->
+    <table class="block-coursetools">
+      <tbody>
+        <tr>
+          <th>Tiện ích</th>
+        </tr>
+        <tr>
+          <td><a href="/course/view.php?id=30369">Quay lại khóa học</a></td>
+        </tr>
+      </tbody>
+    </table>
+
+    <main>
+      <h1>Báo cáo người dùng</h1>
+      <p>Kinh tế chính trị Mác - Lênin · Học kỳ I · 2026–2027</p>
+
+      <!--
+        Mô phỏng bảng "Báo cáo người dùng" của Moodle (grade/report/user/index.php).
+        Mỗi ô "Mục điểm" gồm 2 dòng: tên nhóm điểm (category) + tên đầu điểm.
+        Xuống dòng thật giữa các thẻ <div> để textContent (jsdom) cũng tách được
+        dòng giống innerText trong trình duyệt.
+      -->
+      <table class="user-grade generaltable">
+        <thead>
+          <tr class="heading">
+            <th class="header c0" scope="col">Mục điểm</th>
+            <th class="header c1" scope="col">Trọng số đã tính toán</th>
+            <th class="header c2" scope="col">Điểm</th>
+            <th class="header c3" scope="col">Khoảng</th>
+            <th class="header c4" scope="col">Tỷ lệ phần trăm</th>
+            <th class="header c5" scope="col">Phản hồi</th>
+            <th class="header c6" scope="col">Đóng góp vào tổng khóa học</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr class="r0">
+            <th class="cell c0" scope="row">
+              <div class="category">TRẮC NGHIỆM</div>
+              <div class="item">TEST 1</div>
+            </th>
+            <td class="cell c1">50%</td>
+            <td class="cell c2">9.6</td>
+            <td class="cell c3">0–10</td>
+            <td class="cell c4">96%</td>
+            <td class="cell c5"></td>
+            <td class="cell c6">48%</td>
+          </tr>
+          <tr class="r1">
+            <th class="cell c0" scope="row">
+              <div class="category">ĐIỂM DANH</div>
+              <div class="item">ĐIỂM DANH</div>
+            </th>
+            <td class="cell c1">50%</td>
+            <td class="cell c2">10</td>
+            <td class="cell c3">0–10</td>
+            <td class="cell c4">100%</td>
+            <td class="cell c5"></td>
+            <td class="cell c6">50%</td>
+          </tr>
+        </tbody>
+        <tfoot>
+          <tr class="total">
+            <th class="cell c0" scope="row">
+              <div class="category">TỔNG HỢP</div>
+              <div class="item">Tổng khóa học</div>
+            </th>
+            <td class="cell c1">-</td>
+            <td class="cell c2">19.6</td>
+            <td class="cell c3">0–20</td>
+            <td class="cell c4">98%</td>
+            <td class="cell c5">-</td>
+            <td class="cell c6">-</td>
+          </tr>
+        </tfoot>
+      </table>
+    </main>
+  </body>
+</html>
