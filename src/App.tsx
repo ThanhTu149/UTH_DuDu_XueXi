@@ -1,9 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { buildDemoSnapshot } from './data/demo';
-import type { Snapshot } from './types';
+import type { LearningSyncProgress, Snapshot } from './types';
 import { DEMO_PIN_KEY, loadSnapshot, mergeUthPayload, saveSnapshot, subscribeSnapshot } from './lib/storage';
-import { isDesktopApp, requestUthLogin, requestUthSync } from './lib/desktop';
+import {
+  isDesktopApp,
+  onLearningProgress,
+  openLearningLocal,
+  requestLearningSync,
+  requestUthLogin,
+  requestUthSync,
+} from './lib/desktop';
 import { addStudyMinutes, getAttentionItems, getLowAssessments } from './lib/analytics';
+import { mergeLearningLibrary } from './lib/learning';
 import { parseHash, type Route } from './lib/routes';
 import { Dashboard } from './screens/Dashboard';
 import { Courses } from './screens/Courses';
@@ -13,6 +21,13 @@ import { CalendarPage } from './screens/CalendarPage';
 import { Planner } from './screens/Planner';
 import { SettingsScreen } from './screens/Settings';
 import { Tonight } from './screens/Tonight';
+import { Materials } from './screens/Materials';
+import { Assignments } from './screens/Assignments';
+import { Review } from './screens/Review';
+import { Notes } from './screens/Notes';
+import { Focus } from './screens/Focus';
+import { Inbox } from './screens/Inbox';
+import { SyncCenter } from './screens/SyncCenter';
 import { MobileNav, Sidebar, Topbar, VIEW_TITLE } from './components/Navigation';
 import { CommandPalette } from './components/CommandPalette';
 import { Modal, PriorityBadge } from './components/ui';
@@ -39,9 +54,12 @@ export default function App() {
   const [connectMode, setConnectMode] = useState<'demo' | 'login' | null>(null);
   const [syncing, setSyncing] = useState(false);
   const [loggingIn, setLoggingIn] = useState(false);
+  const [learningSyncing, setLearningSyncing] = useState(false);
+  const [learningProgress, setLearningProgress] = useState<LearningSyncProgress | null>(null);
   const [toast, setToast] = useState<ToastState | null>(null);
   const scrollRef = useRef<HTMLElement | null>(null);
   const syncingRef = useRef(false);
+  const learningSyncingRef = useRef(false);
 
   const notify = useCallback((message: string, isError = false) => {
     setToast({ id: Date.now(), message, isError });
@@ -102,6 +120,8 @@ export default function App() {
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      // Notes đã xử lý Ctrl+K để chèn liên kết markdown → không mở Command Palette chồng lên.
+      if (event.defaultPrevented) return;
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault();
         setSearchOpen(true);
@@ -115,10 +135,8 @@ export default function App() {
   const attention = useMemo(() => getAttentionItems(snapshot), [snapshot]);
   const important = attention.filter((item) => item.priority === 'urgent' || item.priority === 'high');
 
-  const handleSync = useCallback(async () => {
-    if (syncingRef.current) return;
-    syncingRef.current = true;
-    setSyncing(true);
+  /** Chạy đồng bộ điểm/lịch; phần kiểm soát single-flight nằm ở handleSync / handleLearningSync. */
+  const runUthSync = useCallback(async () => {
     try {
       const response = await requestUthSync();
       if (response.ok) {
@@ -141,11 +159,24 @@ export default function App() {
       notify(response.message, true);
     } catch (error) {
       notify(error instanceof Error ? error.message : String(error), true);
+    }
+  }, [notify, updateSnapshot]);
+
+  const handleSync = useCallback(async () => {
+    if (syncingRef.current) return;
+    if (learningSyncingRef.current) {
+      notify('Đang clone học liệu UTH — đợi xong rồi đồng bộ điểm nhé.', true);
+      return;
+    }
+    syncingRef.current = true;
+    setSyncing(true);
+    try {
+      await runUthSync();
     } finally {
       syncingRef.current = false;
       setSyncing(false);
     }
-  }, [notify, updateSnapshot]);
+  }, [notify, runUthSync]);
 
   const handleLogin = useCallback(async () => {
     if (loggingIn) return;
@@ -179,6 +210,8 @@ export default function App() {
     });
   }, [handleSync]);
 
+  useEffect(() => onLearningProgress((progress) => setLearningProgress(progress)), []);
+
   const handleLogStudy = useCallback(
     (minutes: number) => {
       const current = snapshotRef.current;
@@ -191,8 +224,131 @@ export default function App() {
     [notify, updateSnapshot],
   );
 
+  const handleOpenLocal = useCallback(
+    async (relativePath: string) => {
+      const result = await openLearningLocal(relativePath);
+      if (!result.ok) notify(result.message ?? 'Không mở được tệp trên máy.', true);
+    },
+    [notify],
+  );
+
+  const handleLearningSync = useCallback(async () => {
+    if (learningSyncingRef.current) return;
+    if (syncingRef.current) {
+      notify('Đang đồng bộ điểm & lịch — đợi xong rồi clone học liệu nhé.', true);
+      return;
+    }
+    learningSyncingRef.current = true;
+    setLearningSyncing(true);
+    setLearningProgress({ stage: 'courses', message: 'Đang chuẩn bị clone học liệu UTH…' });
+    try {
+      // Demo → UTH: đồng bộ môn/điểm trước để library thật khớp với courses thật.
+      if (snapshotRef.current.source === 'demo') {
+        setLearningProgress({ stage: 'courses', message: 'Đang đồng bộ môn & điểm UTH trước khi clone học liệu…' });
+        await runUthSync();
+        if ((snapshotRef.current as Snapshot).source !== 'uth') {
+          notify('Hãy đồng bộ môn & điểm UTH trước khi clone học liệu nhé.', true);
+          return;
+        }
+      }
+      const response = await requestLearningSync();
+      if (response.ok && response.library) {
+        updateSnapshot((previous) => ({
+          ...previous,
+          library: mergeLearningLibrary(previous.library, response.library as NonNullable<typeof response.library>),
+        }));
+        notify(response.message, response.status === 'partial');
+        return;
+      }
+      if (response.status === 'not-desktop') {
+        setConnectMode('demo');
+        return;
+      }
+      if (response.status === 'need-login') {
+        notify(response.message, true);
+        setConnectMode('login');
+        return;
+      }
+      notify(response.message, true);
+    } catch (error) {
+      notify(error instanceof Error ? error.message : String(error), true);
+    } finally {
+      learningSyncingRef.current = false;
+      setLearningSyncing(false);
+      setLearningProgress(null);
+    }
+  }, [notify, runUthSync, updateSnapshot]);
+
   const renderPage = () => {
     switch (route.view) {
+      case 'materials':
+        return (
+          <Materials
+            snapshot={snapshot}
+            initialCourseId={route.courseId}
+            onUpdateSnapshot={updateSnapshot}
+            notify={notify}
+            onLearningSync={() => void handleLearningSync()}
+            learningSyncing={learningSyncing}
+            learningProgress={learningProgress}
+            onOpenLocal={(path) => void handleOpenLocal(path)}
+          />
+        );
+      case 'assignments':
+        return (
+          <Assignments
+            snapshot={snapshot}
+            initialCourseId={route.courseId}
+            onUpdateSnapshot={updateSnapshot}
+            notify={notify}
+            onOpenLocal={(path) => void handleOpenLocal(path)}
+            onLearningSync={() => void handleLearningSync()}
+            learningSyncing={learningSyncing}
+          />
+        );
+      case 'review':
+        return (
+          <Review
+            snapshot={snapshot}
+            onUpdateSnapshot={updateSnapshot}
+            notify={notify}
+            onLearningSync={() => void handleLearningSync()}
+            learningSyncing={learningSyncing}
+          />
+        );
+      case 'notes':
+        return (
+          <Notes
+            snapshot={snapshot}
+            onUpdateSnapshot={updateSnapshot}
+            notify={notify}
+            onOpenLocal={(path) => void handleOpenLocal(path)}
+          />
+        );
+      case 'focus':
+        return <Focus snapshot={snapshot} onUpdateSnapshot={updateSnapshot} notify={notify} />;
+      case 'inbox':
+        return (
+          <Inbox
+            snapshot={snapshot}
+            onUpdateSnapshot={updateSnapshot}
+            notify={notify}
+            onLearningSync={() => void handleLearningSync()}
+            learningSyncing={learningSyncing}
+          />
+        );
+      case 'sync':
+        return (
+          <SyncCenter
+            snapshot={snapshot}
+            onLearningSync={() => void handleLearningSync()}
+            learningSyncing={learningSyncing}
+            learningProgress={learningProgress}
+            onSync={() => void handleSync()}
+            syncing={syncing}
+            notify={notify}
+          />
+        );
       case 'tonight':
         return <Tonight snapshot={snapshot} />;
       case 'courses':
@@ -220,7 +376,7 @@ export default function App() {
             onSync={handleSync}
             onLogin={() => void handleLogin()}
             loggingIn={loggingIn}
-            syncing={syncing}
+            syncing={syncing || learningSyncing}
             notify={notify}
           />
         );
@@ -236,7 +392,7 @@ export default function App() {
         <Topbar
           snapshot={snapshot}
           route={route}
-          syncing={syncing}
+          syncing={syncing || learningSyncing}
           onSync={() => void handleSync()}
           onOpenSearch={() => setSearchOpen(true)}
           hasAlerts={important.length > 0}
@@ -272,6 +428,9 @@ export default function App() {
         <div className="modal-footer-link">
           <a href="#/calendar" onClick={() => setNotificationsOpen(false)}>
             Xem toàn bộ lịch & deadline <ArrowRight size={14} />
+          </a>
+          <a href="#/inbox" onClick={() => setNotificationsOpen(false)}>
+            Mở thông báo & diễn đàn <ArrowRight size={14} />
           </a>
         </div>
       </Modal>

@@ -107,6 +107,187 @@ export interface Snapshot {
   /** Trạng thái lần đồng bộ gần nhất — để UI không báo "Đã đồng bộ" khi chỉ đọc được một phần. */
   sync?: SnapshotSync;
   attention?: AttentionDismissals;
+  /** Học liệu, bài tập, quiz, thông báo đã clone từ UTH về máy (v3). */
+  library?: LearningLibrary;
+  /** Ghi chú học tập của người dùng (v3). */
+  notes?: LearningNote[];
+  /** Đánh dấu đã đọc / bookmark học liệu — tách khỏi dữ liệu UTH để sync không ghi đè. */
+  libraryMarks?: LibraryMarks;
+  /** Các phiên tập trung (Pomodoro) đã hoàn tất. */
+  focusSessions?: FocusSession[];
+}
+
+/* ------------------------------------------------------------------ */
+/* v3 · Kho học liệu UTH                                               */
+/* ------------------------------------------------------------------ */
+
+export type LibraryMaterialKind = 'file' | 'link' | 'page' | 'book' | 'folder' | 'video' | 'other';
+
+export interface LibraryAttachment {
+  name: string;
+  url?: string;
+  sizeBytes?: number;
+  mimeType?: string;
+  localPath?: string;
+}
+
+export interface LibraryMaterial {
+  id: string;
+  courseId: string;
+  sectionId?: string;
+  sectionName?: string;
+  sectionOrder: number;
+  moduleId: string;
+  moduleName?: string;
+  name: string;
+  kind: LibraryMaterialKind;
+  /** Module Moodle gốc: resource/folder/url/page/book/label/... */
+  source: string;
+  description?: string;
+  /** Trang module trên UTH (mở để làm bài / xem đầy đủ). */
+  url?: string;
+  /** Đích của tài nguyên link/video bên ngoài. */
+  externalUrl?: string;
+  fileName?: string;
+  mimeType?: string;
+  sizeBytes?: number;
+  modifiedAt?: string;
+  /** Đường dẫn tương đối trong userData/uth-materials nếu file đã tải về. */
+  localPath?: string;
+  downloadedAt?: string;
+  /** Với thư mục: danh sách tệp con (kèm localPath nếu đã tải). */
+  files?: LibraryAttachment[];
+}
+
+export type LibraryAssignmentStatus = 'new' | 'draft' | 'submitted' | 'graded' | 'unknown';
+
+export interface LibraryAssignment {
+  id: string;
+  courseId: string;
+  name: string;
+  description?: string;
+  dueAt?: string;
+  openAt?: string;
+  cutoffAt?: string;
+  status: LibraryAssignmentStatus;
+  submittedAt?: string;
+  grade?: number | null;
+  maxGrade?: number;
+  attachments?: LibraryAttachment[];
+  url?: string;
+  sectionName?: string;
+}
+
+export interface LibraryQuiz {
+  id: string;
+  courseId: string;
+  name: string;
+  description?: string;
+  openAt?: string;
+  closeAt?: string;
+  timeLimitMinutes?: number;
+  attemptsAllowed?: number;
+  attemptsUsed?: number;
+  bestGrade?: number | null;
+  maxGrade?: number;
+  url?: string;
+  sectionName?: string;
+}
+
+export type LibraryInboxKind = 'announcement' | 'forum';
+
+export interface LibraryInboxItem {
+  id: string;
+  courseId: string;
+  courseName?: string;
+  forumId: string;
+  discussionId?: string;
+  forumName?: string;
+  kind: LibraryInboxKind;
+  subject: string;
+  author?: string;
+  postedAt?: string;
+  excerpt?: string;
+  bodyText?: string;
+  url?: string;
+  replies?: number;
+  unread?: boolean;
+}
+
+export interface LibrarySyncSummary {
+  at: string;
+  partial: boolean;
+  errors: string[];
+  materials: number;
+  files: number;
+  downloadedFiles: number;
+  downloadedBytes: number;
+  assignments: number;
+  quizzes: number;
+  inbox: number;
+  skippedFiles?: string[];
+  sources?: {
+    contents: boolean;
+    assignments: boolean;
+    quizzes: boolean;
+    forums: boolean;
+  };
+  failedCourseIds?: string[];
+}
+
+export interface LearningLibrary {
+  syncedAt: string;
+  materials: LibraryMaterial[];
+  assignments: LibraryAssignment[];
+  quizzes: LibraryQuiz[];
+  inbox: LibraryInboxItem[];
+  sync: LibrarySyncSummary;
+}
+
+export interface LearningNote {
+  id: string;
+  title: string;
+  body: string;
+  courseId?: string;
+  materialId?: string;
+  tags?: string[];
+  createdAt: string;
+  updatedAt: string;
+  /** Đưa vào phiên ôn nhanh (thẻ ghi nhớ). */
+  review?: boolean;
+}
+
+export interface LibraryMarks {
+  read?: Record<string, string>;
+  bookmarks?: Record<string, string>;
+  /** Thông báo/diễn đàn đã đọc trên máy (không ghi ngược lên UTH). */
+  inboxRead?: Record<string, string>;
+}
+
+export interface LearningSyncProgress {
+  stage: 'courses' | 'contents' | 'files' | 'assignments' | 'quizzes' | 'forums' | 'done';
+  message: string;
+  done?: number;
+  total?: number;
+}
+
+export interface LearningSyncResult {
+  ok: boolean;
+  status: 'synced' | 'partial' | 'need-login' | 'error' | 'not-desktop';
+  message: string;
+  library?: LearningLibrary;
+}
+
+export interface FocusSession {
+  id: string;
+  label: string;
+  courseId?: string;
+  materialId?: string;
+  taskId?: string;
+  minutes: number;
+  startedAt: string;
+  endedAt: string;
+  source: 'pomodoro';
 }
 
 export interface SnapshotSync {

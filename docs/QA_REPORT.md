@@ -1,141 +1,221 @@
-# QA_REPORT — DuDu × UTH v2 (QA v2)
+# QA_REPORT — DuDu × UTH v3 · Learning Hub (QA v3 · task-14)
 
-- **Ngày review:** 23/12/2026, 01:00–01:27 (Asia/Ho_Chi_Minh). Mốc code chốt: ~01:25 (đã gồm đợt sửa P2 cuối 01:24–01:25; re-check cuối lúc 01:26–01:27).
-- **Người review:** `qa-reviewer` (task-6) — read-only; chỉ ghi file này. Không commit/push.
-- **Bối cảnh:** v2 (package `0.2.0`, chưa commit) trên nền Electron "DuDu × UTH": đồng bộ tin cậy/partial, `syncDiff` "Có gì mới", tài khoản UTH lưu mã hoá DPAPI + auto-login, widget quick actions/auto-sync, Tonight planner, Settings credits/tài khoản, Dashboard nhãn "Điểm TB tạm tính"/coverage/partial.
-- **Ràng buộc đã tuân thủ:** **không đăng nhập UTH, không đọc/in/copy `userData/uth-account.bin` hay bất kỳ secret nào**, không điều khiển app Electron đang chạy.
-- **Phạm vi:** `electron/credentials.ts`, `electron/main.ts`, `electron/preload.ts`, `electron/uth.ts`; `src/lib/{storage,syncDiff,analytics,studyPlan,uthParser,desktop}.ts`; `src/island/IslandApp.tsx` (+css); `src/screens/{Tonight,Settings,Dashboard,Grades,CourseDetail,CalendarPage,Planner,...}.tsx`; `src/App.tsx`; `src/types.ts`; `tests/*`; `scripts/{e2e-smoke,build-electron,package-app}.mjs`; `README/docs ARCHITECTURE/PRIVACY`; `package.json`.
-- **Cách kiểm chứng:** đọc code; `npx tsc --noEmit`; `npx vitest run`; `npm run build`; `npm run test:e2e`; bundle hàm thuần bằng esbuild rồi chạy repro cho `mergeUthPayload`/`getAttentionItems`/`buildTonightPlan`/`buildSyncChanges`/`getLowAssessments`; đối chiếu test mới & docs. (Không chạy live UTH/DPAPI theo yêu cầu.)
+- **Ngày review:** 23/12/2026 — **QA offline 02:04–02:41** + **cập nhật live UTH 14:36–14:46** (live do root chạy thật **14:27–14:34**). **Mốc code chốt:** 14:38 — working tree v3 trên nền commit v2 `8ffeb7f` (chưa commit; package `0.3.0`). 02:37–02:40: chốt offline/P2-10 (`Navigation.tsx`); 14:27–14:34: live UTH với **path mới** (state + HTML scrape); code live-path sửa lúc 14:33:20/14:33:25 (`electron/learning.ts` 63.176 B, `electron/main.ts` 22.990 B); QA chạy lại `tsc/test/E2E` lúc 14:37 và cập nhật báo cáo này.
+- **Người review:** `qa-v3` (task-14) — independent QA; read-only với code, chỉ ghi file này. Không commit/push.
+- **Bối cảnh:** v3 Learning Hub (chưa commit) thêm `electron/learning.ts` (clone học liệu/bài tập/quiz/thông báo), IPC `dudu:learning:*`, `mergeLearningLibrary`, 7 màn v3 (Học liệu, Bài tập, Ôn tập & Quiz, Ghi chú, Tập trung, Thông báo & Diễn đàn, Trung tâm đồng bộ), Dashboard “Tiếp tục học”, Note/Focus persistence. **Sau live 14:27–14:34:** UTH không mở các web service AJAX (`servicenotavailable`) → root thay `syncLearning` bằng `core_courseformat_get_state` + scrape HTML; code AJAX cũ đổi tên `syncLearningViaMoodleAjax` (legacy, **không dùng**); main retry auto-login tối đa 3 lần; downloader coi HTML login là `need-login`.
+- **Ràng buộc đã tuân thủ:** **QA offline không gọi mạng UTH** (`courses.ut.edu.vn`), không đăng nhập, **không đọc/in `uth-account.bin`, cookie/session hay credential**; không điều khiển Electron đang chạy; không chạy `npm run package:win`; không sửa `src/tests/scripts/electron/README/design`. Live UTH **do root tự chạy 14:27–14:34**; QA không trực tiếp gọi UTH mà chỉ cập nhật từ kết quả/ảnh thật root cung cấp + đọc code live-path + chạy lại test/tsc/E2E. Trước live, QA chỉ đối chiếu **source Moodle công khai** trên GitHub (không phải UTH) để xác định API contract.
+- **Phạm vi:** `electron/learning.ts`; `electron/main.ts` (luồng mới), `electron/preload.ts`, `src/lib/desktop.ts`; `src/App.tsx`; `src/lib/{learning,storage}.ts`; `src/screens/{Materials,Assignments,Review,Notes,Focus,Inbox,SyncCenter,Dashboard,Settings}.tsx`; `src/components/{Navigation,CommandPalette,ui}.tsx`; `src/lib/routes.ts`; `src/data/demoLearning.ts`; `tests/learning.test.ts`; `scripts/{e2e-smoke,screenshot}.mjs`; đối chiếu `README`, `docs/ARCHITECTURE.md`, `docs/PRIVACY.md`, `docs/design/DESIGN_NOTES_V3.md`.
+- **Cách kiểm chứng:** đọc code + chạy test/build/E2E/screenshot; **harness tạm trong `%TEMP%`** bundle `electron/learning.ts` (stub `electron` + `uth`) với fixture Moodle 4.5 + bundle các hàm thuần front-end; **browser test tạm** (Chrome headless + mock desktop bridge) cho deep link, Notes Ctrl+K, Focus persistence, chặn chồng sync; **live UTH do root chạy 14:27–14:34** (1 tài khoản) — QA đọc lại code live-path 14:33, ảnh/số liệu thật và chạy lại `tsc/test/E2E` 14:37. Các script tạm **không nằm trong repo**; ảnh live nằm trong `%TEMP%` (không commit).
 
-## 1. Kết luận nhanh (mốc chốt 01:25, re-check 01:27)
+## 1. Kết luận nhanh (offline chốt 02:40; live UTH cập nhật 14:46)
 
 | Mức | Còn tồn tại | Ghi chú |
 | --- | --- | --- |
-| **P0** | **0** | Không phát hiện. |
-| **P1** | **0** | 5 lỗi P1 phát hiện trong đợt review đã được root sửa và tôi kiểm chứng lại (mục 2). |
-| **P2** | **0** | 3 P2 nhỏ phát hiện ở mốc 01:23 (cross-window re-merge, message need-login ở widget, auto-login khi demo + credential cũ) đã được root sửa & tôi re-check (mục 4). |
+| **P0** | **0** | Offline: không phát hiện. Live 14:27–14:34: không crash/chặn; clone chạy xong, dữ liệu nhất quán, persistence đúng (root báo; QA không tự chạy live). |
+| **P1** | **0 còn mở** | Offline (legacy AJAX): 2 P1 phát hiện 02:13 (grade bài tập + forum id/unread), root sửa 02:14, QA re-check fixture → pass. **Live P1-L1 (mới):** UTH trả `servicenotavailable` cho toàn bộ web service AJAX → path legacy không clone được trên UTH thật; root thay `syncLearning` bằng `core_courseformat_get_state` + scrape HTML (14:33), live chạy thành công. Chi tiết §6.1. |
+| **P2** | **0 còn mở** | Offline: 10 P2 (kể cả P2-9/B7, P2-10 mobile-nav) đã sửa & QA re-check. **Live path mới:** chưa có P2 chặn; các **giới hạn chức năng thật** (assignment index-only, quiz attempts/timeLimit chưa clone, inbox không body/replies, modifiedAt hầu hết không có…) ghi rõ ở §6.3 — là phạm vi/giới hạn cần biết, **không tính lỗi chặn**; live-path chưa có automated test riêng. |
+
+**Không có P0/P1/P2 nào còn mở.** **Live UTH đã chạy thật 14:27–14:34 (root thực hiện, 1 tài khoản) và clone thành công:** 8 môn, 162 học liệu, 39 bài tập, 31 quiz, 74/75 tệp local = 363,4 MB; 1 tệp 85 MB bị bỏ → `partial=true`, 1 warning; reload vẫn đủ 162/39/31. **QA không trực tiếp gọi UTH/không tự chạy live** — xem §6.
+
+> **CẢNH BÁO PHẠM VI:** Toàn bộ **harness 96/0, browser 27/0, B7/B8, P1-1/P1-2, P2-1..P2-10** là của **QA offline (02:04–02:41)** — chúng test **legacy Moodle AJAX path** (`syncLearningViaMoodleAjax`, nay **không dùng**) + **UI/merge/front-end dùng chung**. Live path mới (`syncLearning` = `core_courseformat_get_state` + HTML scrape, code 14:33) **KHÔNG được harness cũ test**; chỉ có 1 lần live do root chạy + code review của QA. Cần bổ sung fixture/automated test cho live path (§6.3).
 
 **Kiểm chứng tự động tại mốc chốt:**
 
 ```text
-npx tsc --noEmit   → 0 lỗi
-npx vitest run     → 4 file, 89/89 pass
-                     (analytics 27 · storage 13 · uthParser 29 · v2 20)
-npm run build      → OK (tsc + vite dashboard/island + esbuild main/preload)
-npm run test:e2e   → 49 assertion pass, 0 page error
+npx tsc --noEmit              → 0 lỗi (14:37, chạy lại trên code live-path 14:33; trước đó 02:39)
+npm test                      → 5 file, 106/106 pass (14:37; trước đó 02:33)
+                                analytics 27 · storage 13 · uthParser 29 · v2 20 · learning 17
+npm run build                 → OK (QA 02:30; root rebuild `dist` 02:36:02; **sau live-path 14:33 QA chưa build lại** — root sẽ đóng gói lại)
+node scripts/e2e-smoke.mjs    → 85 assertion pass, 0 page error (14:37; trước đó 02:39)
+node scripts/screenshot.mjs   → OK, ghi 20 ảnh 01…20 (02:27; B7 02:29 & P2-10 02:37 chỉ sửa logic/a11y, không đổi giao diện)
+Harness tạm %TEMP% (learning) → 96 check pass / 0 fail — **CHỈ legacy AJAX path** (không áp live path mới)
+Browser tạm %TEMP% (UI v3)    → 27 check pass / 0 fail + B7 pass + B8 pass — UI/merge dùng chung; không test scraper live
+Live UTH (root, 14:27–14:34)  → 1 lần: 8 môn / 162 học liệu / 39 bài tập / 31 quiz / 0 inbox; 74 tệp local 363,4 MB; partial 1 warning (85 MB); snapshot 112.913 ký tự, reload đủ; §6
 ```
 
-**Lịch sử nhanh:** v1 (22/12, 69 test/37 assertion) đã được thay thế bởi báo cáo này; các lỗi v1 đã sửa trong đợt trước vẫn giữ (xem mục 7).
+**Lịch sử trong đợt QA:** 02:05 baseline `103 test/5 file`, `E2E 80`; 02:13 báo 2 P1 → root sửa 02:14; 02:18–02:24 báo 8 P2 → root sửa 02:15–02:22; 02:25–02:28 QA re-check (106/85); 02:31 phát hiện P2-9/B7 → root sửa 02:29:21; 02:30–02:33 QA rebuild + re-check toàn bộ; 02:37 root sửa P2-10 → QA B8 + tsc/E2E lại 02:39, chốt offline 02:40; **14:27–14:34 root chạy live UTH** → phát hiện web service bị chặn, thay path (14:33), live clone thành công → 14:36–14:46 QA cập nhật báo cáo + chạy lại test/tsc/E2E 14:37. Chi tiết §6–§8.
 
-## 2. Lỗi P1 phát hiện trong đợt review → đã sửa → đã xác nhận
+## 2. P1 phát hiện → root sửa → QA re-check
 
-### P1-1. Mất deadline quá hạn sau sync + "deadline-removed" giả (calendar window & limit)
-- **Trước:** `uth.ts` chỉ lùi lịch 1 ngày (`timesortfrom: nowSec - 86_400`), `limitnum: 50`, `aftereventid: 0` (không phân trang); `storage.ts` chỉ carry `dueAt`/task cũ khi `!calendarOk`. Repro: previous UTH có assessment + task `uth-event-*` quá hạn 3 ngày; sync kế tiếp `calendarOk=true` (event ra khỏi cửa sổ) → `dueAt` = undefined, task biến mất, `sync.changes` báo `deadline-removed` "không còn trong lịch UTH", `getAttentionItems` không còn việc quá hạn. >50 action event trong 180 ngày cũng bị cắt tương tự.
-- **Đã sửa:** `electron/uth.ts:288-316` `fetchActionEventsByTimesort` phân trang `aftereventid` tối đa 12×50; `:318-343` `getCalendarEvents` dùng `now − 120 ngày … now + 180 ngày`; `src/lib/storage.ts:257-274` **luôn** carry `dueAt`/`url` (và status `upcoming` nếu `not-graded`) khi incoming thiếu; `:301-319` giữ task `uth-event-*` last-known-good, trừ khi `coveredByAssessment` (cùng môn + tên chuẩn hoá, assessment có `dueAt`/`score`/`graded`); `syncDiff` bỏ deadline cho assessment đã chấm / task đã được đại diện.
-- **Xác nhận:** repro cũ (quá hạn 3 ngày, event vắng, `calendarOk=true`) → `dueAt` giữ nguyên, task cũ giữ, `changes` rỗng, attention vẫn có việc quá hạn. Test mới pass.
-- **Đánh đổi đã ghi docs:** last-known-good khiến event bị UTH xoá thật vẫn còn (không có `deadline-removed` cho task độc lập) — có ghi rõ trong README/ARCHITECTURE.
+> Đối chiếu API contract chuẩn của Moodle (không gọi UTH): [`mod/assign/externallib.php` — MOODLE_405_STABLE](https://raw.githubusercontent.com/moodle/moodle/MOODLE_405_STABLE/mod/assign/externallib.php), [`mod/forum/externallib.php` — MOODLE_405_STABLE](https://raw.githubusercontent.com/moodle/moodle/MOODLE_405_STABLE/mod/forum/externallib.php), [`mod/quiz/classes/external.php` — MOODLE_405_STABLE](https://raw.githubusercontent.com/moodle/moodle/MOODLE_405_STABLE/mod/quiz/classes/external.php) (và kiểm chéo `MOODLE_39_STABLE`). Đây là fixture/contract; **live UTH 14:27–14:34 xác nhận các web service này không mở (`servicenotavailable`) → legacy path không dùng được; xem §6**.
+>
+> **Phạm vi §2:** 2 P1 dưới đây là của **legacy Moodle AJAX path** (`syncLearningViaMoodleAjax`, giờ **không dùng**). Live UTH 14:27–14:34 cho thấy các web service AJAX **không mở** (`servicenotavailable`) → live path mới dùng `core_courseformat_get_state` + scrape HTML, **không đi qua** mapping `feedback.grade`/`discussion` cũ. Các fix P1-1/P1-2 vẫn đúng cho legacy code, nhưng **không phải bằng chứng cho live path** — xem §6.
 
-### P1-2. `getAttentionItems` chọn đầu điểm weight 0 làm "điểm yếu nhất môn"
-- **Trước:** `analytics.ts` vòng `weakestLow` không lọc `weight > 0`, trong khi `getLowAssessments` đã lọc. Repro: demo `mdt` + `{weight:0, score:2}` → `getLowAssessments` chỉ có Giữa kỳ 1 (6.5), nhưng attention trả `low-zero-low` "Quiz không trọng số chỉ đạt 2.0/10" và **mất `low-mdt-a1`**.
-- **Đã sửa:** `src/lib/analytics.ts:303-307` chỉ xét `assessment.weight > 0`; thêm `getWeakestLowAssessments` cho widget. **Xác nhận:** attention `mdt` giờ là `low-mdt-a1` (6.5); `getLowAssessments(zero-low)` = false; test v2 pass.
+### P1-1 — Điểm bài tập luôn `null` vì `feedback.grade` là object (không phải số)
 
-### P1-3. "Đổi tài khoản" không đổi tài khoản, vẫn lưu credential chưa xác minh
-- **Trước:** `uth.ts` early-return `{ok:true, message:'Phiên UTH đang hoạt động.'}` khi session còn hạn (GET `/login/index.php` bị redirect) → không thử username/password mới; `main.ts` vẫn `saveUthAccount(...)`; Settings báo đã lưu; sync vẫn dưới phiên cũ.
-- **Đã sửa:** `electron/uth.ts:143-158` **luôn `await logoutUth()`** (fail nếu không xoá được) trước khi mở form/POST login, bỏ early-return; `:158-208` lấy `logintoken`, POST form, nhận diện lỗi trong body khi `response.url` rỗng, `checkUthAuth()` xác nhận; `electron/main.ts:523-541` chỉ `saveUthAccount` khi `result.ok`, trả `saved: boolean`; Settings chỉ báo "đã lưu mã hoá" khi `result.saved && info.hasSaved` (`Settings.tsx:117-124`).
-- **Xác nhận:** đọc code + PRIVACY.md v2 (đã nêu rõ logout trước, mất phiên cũ nếu nhập sai); không đăng nhập live theo ràng buộc task. (Đánh đổi: nhập sai khi đổi tài khoản sẽ mất phiên cũ — docs đã ghi.)
+- **Trước:** `mod_assign_get_submission_status` trả `feedback.grade` dạng **object** `{ grade: "8.50000", gradefordisplay, grader, … }` (Moodle `get_grade_structure` dùng `grade: PARAM_TEXT` bên trong object; cả 4.5 và 3.9). Code cũ `num(feedback.grade ?? submission.grade)` → `Number(object) = NaN`. `lastattempt.gradingstatus === 'graded'` vẫn cho `status='graded'`, nhưng `grade` = `null` → UI “Đã chấm · chưa có điểm”/“Chưa có điểm” thay vì 8.5/10. Fixture harness trước sửa: `{"status":"graded","grade":null,"maxGrade":10}`.
+- **Đã sửa (root, 02:14):** `electron/learning.ts:454-465` đọc `feedbackGrade` object → `gradeObject.grade` (fallback `rawgrade`/`gradefordisplay`), hỗ trợ cả scalar cũ, fallback `submission.grade`; thêm `lastattempt.graded === true`.
+- **QA re-check (fixture Moodle 4.5):** object `"8.50000"` → **grade 8.5**, status `graded`; scalar `7.5` → 7.5; object `"0.00000"` → **graded, grade 0** (không bị coi là chưa có); submission `submitted` + `gradingstatus: notgraded` + feedback thiếu `grade` → **submitted, grade null** (không còn “graded 0” giả).
+- **Live 14:27–14:34:** **không xác nhận được** — `mod_assign_get_submission_status` cũng không mở (`servicenotavailable`); live path mới lấy điểm/`maxGrade`/status từ bảng HTML `/mod/assign/index.php` (§6.3), **không dùng mapping legacy này**.
 
-### P1-4. Auto-login sai credential lặp lại mỗi 10 phút → nguy cơ khoá tài khoản
-- **Trước:** `autoSync` không skip khi `needsLogin`; mỗi 10 phút `syncWithAutoLogin` lại `loginWithCredentials` với credential cũ; auto-login fail không có backoff.
-- **Đã sửa:** `IslandApp.tsx:226-255` `autoSync` guard `busyRef || needsLoginRef`; single-flight `busyRef` dùng chung với nút tay; skip khi `source==='demo'` + `dudu.demoPinned.v1`; `replaceSnapshot` (`:125-134`) clear `needsLogin` khi nhận snapshot UTH có `syncedAt` mới; App `handleSync` dùng `syncingRef` (`App.tsx:117-147`), `handleLogin` không còn closure `syncing` cũ; Settings disable "Mở cửa sổ UTH" khi `syncing` (`Settings.tsx:336`).
-- **Xác nhận:** code + test v2; autoSync fail dùng `response.message` (nêu rõ credential đã lưu sai), flag needsLogin một lần; `main.ts:503-510` `syncInFlight` gộp call song song.
-- **Tồn dư nhỏ lúc chốt 01:23** (demo + credential cũ; cross-window) đã được sửa ở đợt 01:24–01:25 — xem mục 4.
+### P1-2 — Inbox diễn đàn: sai discussion ID (dùng post id) + `unread` luôn false
 
-### P1-5. Quiz vừa chấm vẫn thành task "quá hạn" + "Có gì mới" báo vừa mất vừa thêm hạn
-- **Trước:** `enrichAssessmentsWithEvents` skip assessment `graded` → mất `dueAt`; `tasksFromCalendarEvents` dedupe theo `assessment.dueAt === task.dueAt` không khớp → event `close` còn trong cửa sổ thành `uth-event-*`; attention hiện task "Quá hạn" dù đã có điểm 9.0; `sync.changes` = `grade-added` + `deadline-added` + `deadline-removed`.
-- **Đã sửa:** `src/lib/uthParser.ts:470` chỉ `if (a.dueAt) return a;` (gắn `dueAt` cho cả graded, giữ status `graded`); `electron/uth.ts` dedupe task theo môn + tên chuẩn hoá (không so `dueAt`); `storage.ts` `coveredByAssessment`; `syncDiff` không báo deadline cho assessment đã chấm / task represented.
-- **Xác nhận:** repro cũ (điểm 9.0, close event −2h) → assessment graded vẫn có `dueAt`, `tasks=[]`, attention rỗng, `changes` chỉ còn `grade-added`; test mới pass.
+- **Trước:** `mod_forum_get_forum_discussions` trả `id` = **ID bài post đầu tiên**, còn ID discussion thật ở field `discussion` (`'id' => 'Post id'`, `'discussion' => 'Discussion id'`), unread là `numunread`. Code cũ đặt `discussionId = discussion.id` → URL `discuss.php?d=<postId>` sai (404/mở nhầm thread), `mod_forum_get_discussion_posts` gọi sai id khi cần fallback; `unread` đọc `unread ?? unreadposts` → luôn false → `unreadInbox` thực tế luôn 0. Fixture: post id `9001`, discussion `8001`, `numunread: 1` → cũ ra `discussionId: "9001"`, URL `d=9001`, `unread: false`.
+- **Đã sửa (root, 02:14):** `electron/learning.ts:659` `discussionId = discussion.discussion ?? discussion.id`; `:683` `rawUnread = discussion.numunread ?? discussion.unread ?? discussion.unreadposts` → `Number(rawUnread) > 0`.
+- **QA re-check:** `discussionId: "8001"`, URL `https://courses.ut.edu.vn/mod/forum/discuss.php?d=8001`, `unread: true`; fallback `get_discussion_posts` nhận đúng `8002` và lấy được body; `replies=2`, `author`, `postedAt`, `kind=announcement/forum` vẫn đúng. Lưu ý: item id đổi từ `course-inbox-<postId>` → `course-inbox-<discussionId>`; `inboxRead` cũ (nếu có từ bản dev trước) sẽ không khớp — chấp nhận được vì v3 chưa phát hành.
+- **Live 14:27–14:34:** **không xác nhận được** — `mod_forum_get_forum_discussions` không mở; live path mới chỉ lấy subject + link discussion (không body/replies), và 4 diễn đàn thật đều 0 thảo luận → 0 inbox (§6.3). Mapping legacy này không dùng cho live.
 
-## 3. P2 đã sửa & xác nhận trong đợt review
+## 3. P2 phát hiện → root sửa → QA re-check
 
-| Lỗi P2 | Sửa & xác nhận |
-| --- | --- |
-| Tonight: block bị cắt `… làm trước một phần` nhưng `deferred` rỗng, message/UI "Vừa đủ…/Không có việc nào bị dời" (1 việc 50′, 30′ rảnh). | `studyPlan.ts` thêm deferred `… — phần còn lại`; repro: 30′ → block 25′ + deferred 25′ + message "Có khoảng 50 phút… chỉ có 30 phút"; test v2 + e2e pass. |
-| Settings save-fail (safeStorage không khả dụng/ghi lỗi) vẫn toast "Tài khoản đã được lưu mã hoá…". | `main.ts:523-541` trả `saved:false` + cảnh báo; `Settings.tsx:117-124` chỉ báo lưu khi `saved && info.hasSaved`, ngược lại "Chưa lưu được mật khẩu…". |
-| `coursesUpdated` tính cả môn báo cáo rỗng; `gradesAt` cập nhật sai. | `storage.ts:329-340`: `updatedCount = coursesOk − coursesEmpty`; `gradesAt` theo updatedCount; `Settings` thêm `emptyCourseCount`; repro: 2 môn, 1 rỗng → `partial=true, coursesUpdated=1/2, failed=0`. |
-| Undo snapshot 7s đè mất sync/edit mới. | `IslandApp.tsx:368-437` undo giờ chỉ áp ngược `handled/snoozed/task.completed` trên snapshot hiện tại (`AttentionUndo`), không `replaceSnapshot` snapshot cũ. |
-| `syncDiff` điểm giảm vẫn ghi "đổi từ 6.5 **lên** 5.5". | `syncDiff.ts:108-114` `direction = current > before ? 'lên' : 'xuống'`. |
-| Calendar fail chỉ carry `dueAt` nhưng status `not-graded` → CourseDetail "Chưa diễn ra". | `storage.ts:257-274` khi carry `old.dueAt` + status `not-graded` → set `upcoming`; test. |
-| Island `needsLogin` không reset khi dashboard sync/login thành công → vẫn "Đăng nhập UTH". | `IslandApp.tsx:125-134` `replaceSnapshot` tự clear khi snapshot `uth` có `syncedAt` mới. |
-| `App.handleLogin` gọi `handleSync` closure cũ (`syncing=true`) → bỏ sync sau login. | `App.tsx:117-147` dùng `syncingRef`; Settings disable login khi syncing. |
-| Auto-sync sau "Khôi phục dữ liệu mẫu" ghi đè lại dữ liệu thật. | `DEMO_PIN_KEY` (`dudu.demoPinned.v1`) set ở Settings reset + ErrorBoundary reset; autoSync skip khi demo+pinned; clear khi sync thủ công thành công; copy nói rõ "tạm dừng cho tới khi bạn bấm Đồng bộ UTH". |
-| PRIVACY.md vẫn v1 ("Không đọc/lưu mật khẩu", "không mã hoá") trái v2. | `PRIVACY.md` đã viết lại cho v2 (DPAPI, logout-trước, rủi ro, xoá). |
-| Limit 50 action events / cửa sổ 1 ngày. | Đã gộp ở P1-1 (phân trang 12×50, −120/+180 ngày). |
-| Version lệch (`preload`/`package-app` 0.1.0 vs `package.json` 0.2.0). | `preload.ts` 0.2.0; `package-app.mjs` đọc `packageJson.version`. |
-| `App`/autoSync/Island syncNow need-login message bị thay bằng câu chung; Settings save lỗi. | App `notify(response.message,true)`; autoSync notice dùng `response.message`; Island `syncNow` dùng `response.message || fallback` (P2-2, đã sửa 01:24). |
+> 10 mục dưới đây đều **đã sửa & QA re-check pass** tại mốc chốt (B7/P2-9 sửa 02:29:21, QA chạy lại 02:31–02:32; P2-10 sửa 02:37, QA chạy lại 02:38–02:39).
+>
+> **Phạm vi §3:** các P2 này thuộc **QA offline** — phần lớn là UI/merge/localPath/deep-link/a11y/sync-concurrency (dùng chung cho live path), còn các mục mapping AJAX (P2-1 quiz attempts/bestGrade, P2-3 per-item AJAX warnings, P2-8 modifiedAt AJAX…) chỉ áp **legacy path**. Live path mới có giới hạn chức năng riêng ở §6.3 (không tính lỗi chặn).
 
-## 4. P2 phát hiện ở mốc 01:23 → đã được root sửa & re-check (P2 còn lại = 0)
+| # | Lỗi (trước sửa) | Bằng chứng repro | Sửa của root + QA re-check |
+| --- | --- | --- | --- |
+| **P2-1** | Quiz: `num(null)=0` → attempt `inprogress` (`sumgrades: null`) thành `bestGrade: 0`; `attemptsUsed` = mọi attempt (kể cả đang làm) | Fixture quiz 402 chỉ có 1 attempt in-progress: `{"attemptsUsed":1,"bestGrade":0}`; quiz 401 có 1 finished (14/20) + 1 inprogress → attemptsUsed 2 | `num` bỏ `null/undefined/''` (`electron/learning.ts:46-50`); lọc attempt `finished/overdue` cho attemptsUsed/bestGrade (`:560`, `:514-527`). Sau: quiz 402 `attemptsUsed 0, bestGrade null`; quiz 401 `1 lượt, bestGrade 7` |
+| **P2-2** | Merge chỉ giữ `localPath` top-level; **mất `localPath` tệp con trong folder & đính kèm bài tập** khi clone lại không tải được | Harness: `topLocal` giữ, `folderFileLocal`/`attachmentLocal` = undefined | `src/lib/learning.ts:258-292` giữ localPath theo URL rồi tên cho `material.files` & `attachment`; harness sau: cả 3 path giữ đúng (`303/y/old.txt`, `303/a/de.pdf`) |
+| **P2-3** | Merge tin cậy theo **nguồn** nhưng chưa theo **mục**: 1 forum/assignment/quiz lỗi vẫn thay toàn bộ nguồn (mất inbox cũ…); bỏ qua `warnings` của Moodle | Harness: prev inbox 1 → per-forum error → merged inbox **0**; `sources.forums` vẫn `true` | `electron/learning.ts`: `pushApiWarnings` (`:83`, `:421`, `:543`, `:641`), mọi lỗi từng mục → `ok=false` nguồn đó (`:483`, `:566`, `:647/650`, `:675`); merge giữ nguồn cũ khi `sources.*=false`. Sau: per-forum/assignment-status/quiz-attempts lỗi → `sources.*=false`, merge giữ inbox/assignments/quizzes cũ; `warnings` → `partial` + `errors` |
+| **P2-4** | Materials: deep link `#/materials/:courseId` mất khi cold reload/F5 với snapshot UTH (App khởi tạo demo trước khi `loadSnapshot` xong; ref bỏ qua effect) | Browser: F5 `#/materials/99999` → select “Lọc theo môn” = **all**; Assignments cùng cảnh đúng | `Materials.tsx:435,454-473` re-resolve khi snapshot key (`source|syncedAt|library.syncedAt`) đổi. Sau: cold reload → **99999**; B1 pass |
+| **P2-5** | Notes Ctrl+K: vừa chèn markdown link vừa mở Command Palette | Browser: Ctrl+K trong body → body `[chữ liên kết](https://)` **và** palette visible=true | `App.tsx:124` bỏ qua khi `event.defaultPrevented` (Notes đã preventDefault). Sau: palette visible=false, link vẫn chèn; **E2E mới** `e2e-smoke.mjs:285` và browser pass |
+| **P2-6** | Chặn chồng sync điểm ↔ clone chỉ một chiều + silent no-op; Topbar vẫn bấm được khi clone; main có 2 in-flight/auto-login riêng | Mock desktop bridge: clone pending → topbar **enabled**, bấm → `uth.sync` gọi song song (`{uth:1,learning:1}`); grade sync pending → Materials button enabled, bấm clone bị bỏ qua im lặng | `App.tsx:138-179` tách `runUthSync`; `handleSync` check `learningSyncingRef` + toast (`:165-179`), `handleLearningSync` check `syncingRef` + toast (`:235-243`); demo→clone gọi `runUthSync`; Topbar/Settings disabled `syncing || learningSyncing` (`:379`, `:395`); SyncCenter `busy` cả hai. Sau (B6): topbar disabled khi clone; clone lúc grade sync pending → toast “Đang đồng bộ điểm & lịch…” + **không** gọi `learning.sync` |
+| **P2-7** | 2 tệp trùng tên trong cùng folder/đính kèm → cùng `localPath`, ghi đè mất 1 tệp | Harness: 2 `trung.txt` → cùng `202/202-folder-2005/trung.txt`; đĩa chỉ còn `"2222"` | `electron/learning.ts:170-199` thêm hậu tố `-2/-3…` khi trùng path; merge match URL trước tên (`src/lib/learning.ts:263-265, 284-286`). Sau: `trung.txt` + `trung-2.txt`, đĩa còn cả `"111"` & `"2222"`; 2 metadata đúng |
+| **P2-8** | Crawler không set `modifiedAt` → Materials “Mới cập nhật”/Dashboard “Tiếp tục học” thực tế sort theo tên/downloadedAt | Code: `electron/learning.ts` không có `modifiedAt`; demo có | `electron/learning.ts:231-245` set `modifiedAt` = max `contents[].timemodified`/`module.timemodified`. Harness sau: resource `modifiedAt=iso(1797000300)`, folder lấy `iso(1797000400)` |
+| **P2-9** | (Edge của fix P2-4, phát hiện 02:31) `#/materials/:id` cold reload OK, nhưng user chọn “Tất cả môn” rồi snapshot update (auto-sync/clone xong) → filter tự nhảy lại môn deep-link | Browser B7: `99999 → user chọn all → snapshot update → 99999` (FAIL trước sửa) | `Materials.tsx:437,454-473,650,888`: thêm `userTouchedCourseRef` (set khi đổi select/Đặt lại; reset khi route đổi), snapshotChanged chỉ auto-apply khi `!touched && courseId===ALL`. Sau: B7 `99999 → all → all` **PASS** |
+| **P2-10** | Mobile nav ở `#/courses/:id`: class active gắn cho “Học liệu” nhưng `aria-current` không được set (vì `activeView` cũ = `'courses'` không có trong 5 mục mobile) | Code cũ `Navigation.tsx:241,250-251`; harness không cần — kiểm bằng DOM mobile 390×844 (B8) | Root sửa 02:37: `Navigation.tsx:241` `activeView = route.view === 'course' ? 'materials' : route.view`; class & `aria-current` dùng chung `activeView === n.view`. QA re-check **B8**: tại `#/courses/ktct` (390×844) chỉ 1 mục `aria-current="page"` = `Học liệu` (`href="#/materials"`, `active=true`), 0 page error; code đã đọc lại. **PASS** |
 
-> Sau khi tôi chốt báo cáo lần đầu (01:23), root đã sửa nốt 3 P2 dưới đây. Tôi đọc lại code + test mới, chạy lại `tsc`/`vitest`/`build`/`e2e` lúc 01:26–01:27 và repro lại merge 2 lần — xác nhận đã hết. **P2 còn tồn tại: 0.**
+**Cải thiện thêm root làm trong lúc QA (không phải lỗi QA báo, đã đọc code lại):** chuẩn hoá URL `//host` & `/path` (`absoluteUrl` `electron/learning.ts:140`); `Content-Length > 80 MB` bỏ sớm + huỷ body (`:760-765`); tái sử dụng tệp local đủ size khi clone lại (`:734-755`, vẫn tính vào downloadedFiles/Bytes); attempt `overdue` tính finished (`:560`); `lastattempt.graded`/fallback `submission.grade` (P1-1).
 
-### P2-1. Re-merge cùng payload làm mất `sync.changes`; autoSync không set `busy` → nút tay bị bỏ qua im lặng
-- **Trước:** `m1 = mergeUthPayload(prev, payload)` → `sync.changes = ['grade-changed']`; `m2 = mergeUthPayload(m1, payload)` → `changes = []` (dữ liệu còn lại giống hệt). Island autoSync + sync tay ở dashboard có thể cùng nhận một payload từ `syncInFlight` rồi merge 2 lần → "Có gì mới" mất. AutoSync đặt `busyRef` nhưng không `setBusy` → nút widget vẫn enabled nhưng bấm bị return im lặng.
-- **Đã sửa:** `src/lib/storage.ts:355-362` — nếu `buildSyncChanges` lần 2 rỗng **và** `previous.sync?.at === candidate.sync.at` **và** `previous.sync.changes?.length` → giữ `previous.sync.changes`; `src/island/IslandApp.tsx:231-232,257-259` autoSync `setBusy(true)`/`finally setBusy(false)`; test mới `tests/v2.test.ts:265` "merge cùng một payload lần hai vẫn giữ 'Có gì mới' của lần đầu".
-- **Re-check:** repro `m1 changes=['grade-changed']` → `m2 changes=['grade-changed']` (trước sửa `[]`); `v2.test.ts` 20 test, tổng 89/89 pass; code autoSync setBusy đã đọc lại.
+## 4. Còn tồn tại & ghi nhận
 
-### P2-2. Widget: `syncNow` khi need-login dùng câu chung, bỏ `response.message`
-- **Trước:** `IslandApp.tsx:182-185` luôn `setNotice('Phiên UTH đã hết hạn — bấm Đăng nhập UTH nhé.')` → mất lý do cụ thể khi auto-login saved account thất bại.
-- **Đã sửa:** `src/island/IslandApp.tsx:182-185` → `setNotice({ text: response.message || 'Phiên UTH đã hết hạn — bấm Đăng nhập UTH nhé.' })`; đọc lại code xác nhận.
+### 4.1. P2 còn lại: 0 (P2-10 đã sửa 02:37 & QA re-check 02:39)
 
-### P2-3. AutoSync ở trạng thái demo + credential cũ sai vẫn thử login lại mỗi 10 phút
-- **Trước:** `IslandApp.tsx:241` chỉ `flagNeedsLogin(true)` khi `snapshotRef.current.source === 'uth'` → snapshot `demo` (không pin) + `uth-account.bin` cũ/sai: auto-sync 10 phút/lần vẫn POST login fail, không set needsLogin → lần sau thử tiếp.
-- **Đã sửa:** `src/types.ts:173` thêm `DesktopSyncResult.autoLoginFailed?: boolean`; `electron/main.ts:441-447` set `autoLoginFailed: true` khi auto-login bằng tài khoản đã lưu thất bại; `src/island/IslandApp.tsx:242-254` flag `needsLogin` + notice **một lần** khi `source === 'uth' || response.autoLoginFailed`; demo không có tài khoản lưu vẫn im lặng; `autoSync` guard `needsLoginRef` (`:227`) nên lần sau không thử nữa.
-- **Re-check:** đọc code types/main/IslandApp; luồng demo + `autoLoginFailed` giờ dừng sau lần đầu. (Không login live theo ràng buộc.)
+- **P2-10 (đã đóng) — Mobile nav `aria-current` khi ở chi tiết môn (`#/courses/:id`):** root sửa `src/components/Navigation.tsx:241` (`activeView = route.view === 'course' ? 'materials' : route.view`) + dùng chung `activeView === n.view` cho class và `aria-current`; QA B8 xác nhận “Học liệu” có `aria-current="page"` & class active khi ở `#/courses/ktct`. Chi tiết ở §3.
+- Ghi chú thiết kế (không tính lỗi): các route ngoài 5 mục mobile (`assignments/notes/focus/inbox/sync`) không có item active — bottom-nav 5 mục theo thiết kế; riêng `course` đã map sang `materials` và có `aria-current` sau P2-10.
 
-### Ghi chú docs (đã xử lý)
-- README/ARCHITECTURE đã được docs-writer cập nhật **89 test (v2 20), 0 P2 còn lại**; các ghi chú cũ về `appVersion 0.1.0`, `island.html color-scheme: dark`, thư mục `release/` v1 cũ và "QA_REPORT bản v1" đã được root/docs xử lý. `release/` chỉ còn bản 0.2.0 lúc 01:28 23/12/2026.
-- Các "tồn dư v2" đã được docs ghi nhận (không tính lỗi): `greetingFor` dùng giờ máy; `make-icons.py` đường dẫn cũ; `styles.css` token v1 bị `v2.css` đè; `docs/design/...`; `dudu-wordmark.svg` chưa dùng trong UI.
+### 4.2. Giới hạn đã ghi docs — không tính lỗi (QA đã kiểm chứng hoặc đọc code)
+
+- **Live path mới (sau 14:33) — giới hạn chức năng đã biết:** assignment **chỉ index** (chưa clone description/attachments/intro/openAt/cutoffAt/submittedAt); quiz **chỉ index** (chưa clone `attemptsAllowed`/`timeLimitMinutes`/`attemptsUsed`; `attemptsUsed=0`; `bestGrade`/`maxGrade`/`closeAt` từ bảng); inbox chỉ có khi diễn đàn có discussion, **không scrape body/replies/author/postedAt** (live 0 thảo luận → 0 inbox); Book/lesson/h5p/choice/glossary… metadata+link; `modifiedAt` hầu hết không có (page best-effort); 1 file 85 MB >80 MB bị bỏ → partial. Chi tiết + số liệu live ở §6.3.
+- **Mất bản nháp Ghi chú khi đổi màn/F5 không hỏi confirm:** browser B2 xác nhận (draft mất, 0 dialog); `isDirty` confirm chỉ khi chuyển ghi chú/tạo mới; **README:354** đã ghi rõ “không chặn đóng app/đổi route; nhớ Ctrl S”.
+- **`isSnapshot` chỉ validate cấu trúc, không validate sâu field lồng v3:** harness S5 xác nhận material thiếu `name/kind`, `library.sync` thiếu field, `note.tags` string, `material.files` string đều **pass**. Browser B4/B5: dữ liệu nhập tay kiểu này làm Materials/Command Palette throw nhưng **ErrorBoundary bắt** và hiện màn “Ơ, giao diện gặp lỗi rồi.” + nút khôi phục (không trắng trang). **PRIVACY:75, ARCHITECTURE:256** đã ghi rõ giới hạn này. Không tính lỗi.
+- **Focus:** (a) phiên chỉ giữ trong `sessionStorage` cùng cửa sổ dashboard — đóng dashboard/thoát app mất phiên chưa kết thúc (README:356); (b) phút ghi `studyLog`/`endedAt` theo **ngày kết thúc** (kể cả khi F5/closed-tab làm tick hoàn tất muộn) — README:356 ghi rõ; (c) không có nhắc nền/widget reflection. Browser B3: đổi màn giữ timer; F5 paused giữ nguyên đồng hồ; F5 running tiếp tục; phiên hết hạn sau F5 tự ghi +1 `focusSession` (25′) + `studyLog` +25, xoá sessionStorage, về “Sẵn sàng”.
+- **Checklist / lịch sử & đánh giá ôn / phiên đang dở không nằm trong export JSON, không bị “Khôi phục dữ liệu mẫu” xoá** (README:353–355, ARCHITECTURE:237–239/508); `dudu.assignmentChecks.v1`, `dudu.reviewRatings.v1`, `dudu.reviewHistory.v1`, `sessionStorage['dudu.focus.active.v1']`. Đã ghi docs.
+- **Page/Book/…:** legacy chỉ metadata; **live path scrape text Page** (live 8/10 page có text), Book/lesson/h5p… metadata+link; không clone đề/đáp án quiz; tối đa 12 thảo luận/forum (live path chỉ lấy link discussion, không body); clone chỉ chạy khi bấm; chưa có huỷ giữa chừng (README:338–341,350,357; §6.3).
+- **Clone lại tái sử dụng tệp local theo size** — nếu file mới cùng size hoặc thiếu `filesize` thì có thể dùng bản cũ; đánh đổi đã ghi ARCHITECTURE:543; tệp >80 MB không có `Content-Length` vẫn bị buffer đủ rồi mới bỏ (chặn cứng sau khi đọc, có thể tốn RAM tạm thời).
+- **`ok=false` theo nguồn là biện pháp bảo thủ:** 1 mục lỗi/1 warning Moodle → cả nguồn giữ bản cũ (không áp phần thành công của nguồn đó cho tới lần sync sạch). An toàn dữ liệu, đánh đổi độ tươi; đã báo cho lead, không tính lỗi.
+- **V2 widget/Island vẫn là giao diện v2** (chưa làm frame v3 11A–D), đó là phạm vi đã ghi DESIGN_NOTES_V3/README:169,357.
+
+### 4.3. Tồn dư / khuyến nghị hardening (không tính lỗi, chưa repro hoặc ngoài phạm vi)
+
+- **Main-level auto-login vẫn chưa gộp giữa `dudu:uth:sync` và `dudu:learning:sync`:** App dashboard đã chặn chồng, nhưng widget `IslandApp` auto-sync 10′ gọi `dudu:uth:sync` trực tiếp; `main.ts:45-46` có `syncInFlight`/`learningInFlight` riêng; nếu phiên hết hạn đúng lúc cả hai chạy, `syncWithAutoLogin` & `syncLearningWithAutoLogin` (`main.ts:460-477`) có thể cùng `logoutUth()`/login. Khuyến nghị gộp auto-login vào 1 promise chung hoặc cho 2 handler dùng chung mutex (không chặn push).
+- **Cross-window ghi snapshot:** Island v2 (`IslandApp.tsx:176-178,237-239`) merge bằng `snapshotRef.current`; nếu storage event của dashboard chưa tới ngay khi clone vừa lưu `library`, một lần sync widget có thể ghi đè snapshot thiếu `library` mới (cửa sổ rất hẹp; **chưa repro**). Khuyến nghị Island đọc lại `localStorage`/merge mới nhất trước khi ghi.
+- **`dudu:learning:open-local`:** đã chặn traversal đúng (`resolveLearningFile`, 9 case `..`, absolute, UNC → null); chưa `realpath` chống symlink và chưa allowlist đuôi file — `shell.openPath` mở bất kỳ file nào trong `userData/uth-materials/`. Chỉ mở file do app tải từ UTH; cân nhắc allowlist/realpath về sau.
+- **`fetchQuizzes` bỏ qua `warnings` của `mod_quiz_get_user_attempts`; `fetchForumPosts` bỏ qua `warnings` của `mod_forum_get_discussion_posts`** (chỉ xử lý exception). Nếu UTH trả warning không kèm exception ở 2 call lồng này, nguồn có thể vẫn `ok=true`. Thấp.
+- **`modifiedAt` cho resource nhiều tệp** đang lấy max timemodified của cả nhóm content (không per-file); đủ để sort nhưng có thể lệch nhẹ.
+- **Downloads:** tối đa 4 song song (harness đo `maxActive=4`), 80 MB/tệp, 700 MB/tổng; tệp >80 MB không `Content-Length` vẫn buffer rồi bỏ; không nén/giải nén; tệp lỗi giữ metadata, không có localPath.
+- **Modal** (`ui.tsx`) chưa trap focus/khôi phục focus (kế thừa v2); CommandPalette có auto-focus; Escape/aria-modal/close label có. A11y cơ bản còn lại ổn (label, aria-pressed, progressbar, aria-live, role=dialog).
 
 ## 5. Đã kiểm tra — không phát hiện lỗi
 
-- **Merge tin cậy:** môn `coursesFailed` → giữ course cũ; báo cáo rỗng bất thường → giữ course cũ + `preservedEmpty` → partial; `calendarOk=false` → giữ `dueAt`/`url` + task cũ; `calendarOk=true` thiếu event/dueAt → carry dueAt/task (last-known-good); `creditsEstimated=false` được giữ; task `manual-*` + `completed` của `uth-event-*` trùng id được giữ; `studyLog` demo bị reset lần sync thật đầu, các lần sau giữ; `sync` metadata (`partial`, `gradesAt`, `calendarAt`, `calendarOk`, `coursesTotal/Updated/Failed`, `changes`) tính đúng; re-merge cùng payload giữ `changes` (P2-1 đã sửa); prune `attention.handled/snoozed` theo `validIds` (ignoreDismissals); `isSnapshot` validate `sync` + `attention` + ngày + optional fields. Đã đối chiếu 13 test `storage.test.ts` + 20 test `v2.test.ts`.
-- **syncDiff:** không báo lần đầu demo→UTH; `grade-added/changed` (đúng chiều lên/xuống), `deadline-moved/added/removed`, `course-added/removed`, task changes; bỏ deadline cho assessment graded / task represented; dedupe id; sort + tối đa 12. Đã kiểm tra chéo repro P1-1/P1-5 (sau sửa: `deadline-removed` không còn ảo, chỉ còn `grade-added`/`grade-changed`).
-- **Analytics/priority:** bucket future ≤24h → ≤72h → overdue/no-due → low-score → far; 3 việc quá hạn không chiếm suất việc còn 2 giờ (test); `getLowAssessments` weight>0 & low attention 1/môn weight>0; `handled/snoozed` lọc đúng; `CalendarPage` dùng `ignoreDismissals:true` nên "Hoãn 1h" vẫn hiện trong Lịch (đúng toast); reminder lọc "fresh" 12h **trước** khi slice 3; reminder chỉ source `uth`.
-- **Island quick actions:** `Xong` → `handled` (+ `completed` cho task), `Hoãn 1h` → `snoozed` + hết hạn sau 60′; `undo` delta (P2 đã sửa); `openItem` dùng `dudu.open-external` (chỉ `https://courses.ut.edu.vn/...`) hoặc route nội bộ; `nextAction`/`restAttention`/`lows` nhất quán; `needsLogin` clear khi snapshot mới; autoSync skip pinned demo/needsLogin; `DEMO_PIN_KEY` xoá khi sync thủ công thành công; `Settings`/`ErrorBoundary` reset đặt pin.
-- **Tonight/studyPlan:** clamps 15–600′; buffer ~17% (5–20′); ưu tiên 24h → low-score → 24–72h → overdue/no-due → far; partial block + phần còn lại vào `deferred`; dismissed/completed bị loại; 0 việc → message nghỉ + không block rỗng; low-score title/summary đúng; link course/grade/calendar/external đúng. (Không còn lỗi P1/P2 đã biết ngoài ghi chú `now` stale đã ghi docs.)
-- **Settings/account/credits:** password state không log/không vào snapshot; `remember=false` → `clearUthAccount`; save fail → `saved:false`, toast đúng; `credits` 0–20 → `creditsEstimated=false`, merge giữ; `creditsGoal` 1–200; `logout` xoá account + partition; account hint username.
-- **Auth/DPAPI (theo code, không login/không đọc file):** `safeStorage.isAsyncEncryptionAvailable/encryptStringAsync/decryptStringAsync`; file `userData/uth-account.bin` mã hoá, mode `0600`; không log/không vào snapshot/JSON; `shouldReEncrypt` re-write; `loginWithCredentials` logout trước, `logintoken`, POST đúng origin UTH, xử lý `response.url` rỗng bằng body, xác nhận `checkUthAuth`; `syncWithAutoLogin` chỉ thử khi `need-login` & có saved; `dudu:open-external` chỉ UTH; IPC whitelist; contextIsolation/sandbox/nodeIntegration false; login window không preload; CSP; `dudu://app` path guard.
-- **Dashboard:** nhãn "Điểm TB tạm tính", coverage `x/y môn có điểm`, "tín chỉ ước tính", partial banner + "Có gì mới" (4 + link), external links mở đúng qua `_blank`→`shell.openExternal`, footer mốc `Điểm cập nhật … · Lịch …`, health copy; nhãn `creditsEstimated` ở Courses/CourseDetail/Island; sửa tín chỉ trong Settings có hiệu lực & được giữ sau sync.
+> **Phạm vi §5:** kết quả **QA offline 02:04–02:41** cho **legacy AJAX path** (`syncLearningViaMoodleAjax`) + **UI/merge/front-end dùng chung**. **KHÔNG áp cho live path mới** (`syncLearning` = state + HTML scrape) — xem §6.1–§6.3.
 
-## 6. Giới hạn kiểm chứng
+- **`electron/learning.ts` — course contents:** `resource` → `file` (hoặc `link` nếu không có tệp), `folder` → 1 mục `folder` + `files[]` + localPath từng tệp, `url` → `link`/`video` + `externalUrl`, `label` → `page` + description, `page`/`book` → metadata+link, module khác → metadata+link; `assign/quiz/forum` không lọt vào materials nhưng vẫn map `moduleByInstance` → URL đúng (`mod/assign/view.php?id=…`, `mod/quiz`, `mod/forum`). `url` protocol-relative `//host` & `/path` được chuẩn hoá (`absoluteUrl`). `htmlToText` an toàn, truncate 4000/1200.
+- **Tải tệp:** path nằm trong `userData/uth-materials` (`resolveLearningFile` 9/9 traversal reject, 3 relative hợp lệ accept, null/undefined reject); tên file làm sạch; PDF bị trả HTML maintenance/login → **không ghi đè**, không `localPath`, warning; file khai báo >80 MB bị bỏ trước khi fetch; file thực >80 MB bị bỏ + warning; 500 → warning, file khác vẫn tải; `downloadedFiles/Bytes`, `skippedFiles`, `errors`, `partial` đúng; giới hạn tổng 700 MB (code); concurrency ≤4; tiến độ stage `courses→contents→assignments→quizzes→forums→files→done`; trùng tên có hậu tố `-2`; clone lại tái dùng file đủ size; `Content-Length` >80 MB bỏ sớm (code).
+- **Bài tập:** `mod_assign_get_assignments` (cmid/duedate/allowsubmissionsfromdate/cutoffdate/grade/intro/introattachments+introfiles); `mod_assign_get_submission_status`: `new/draft/submitted/graded/unknown`, `gradingstatus`/`graded`/`feedback.grade` object|scalar|0, `submittedAt`, `maxGrade`, URL, attachment localPath. Lỗi status 1 bài → `ok=false`, warning, merge giữ assignments cũ (harness).
+- **Quiz:** quizzes + attempts; `bestGrade` = max attempt finished/overdue (quy đổi sumgrades/sumgrades×maxGrade hoặc `attempt.grade`), `attemptsUsed` chỉ finished/overdue, `attemptsAllowed` 0→undefined, open/close/timeLimit, URL; lỗi attempts 1 quiz → `sources.quizzes=false`, merge giữ quiz cũ.
+- **Forum/Inbox:** news→announcement, khác→forum; `discussion` id + `numunread` + `numreplies` + `userfullname` + `created` + `message`; fallback `get_discussion_posts` đúng id, `author.fullname`/`timecreated`; lỗi 1 forum/1 post → nguồn `ok=false`, merge giữ inbox cũ; `warnings` từ discussions → partial; tối đa 12/forum, 80 post fetch.
+- **Merge tin cậy:** `sources.contents=false` giữ materials; `failedCourseIds` giữ materials môn lỗi, nhận môn thành công; `sources.assignments/quizzes/forums=false` giữ nguồn cũ tương ứng; lỗi từng mục → nguồn false; `localPath` top-level + files con + attachments giữ theo URL rồi tên; **không xoá** `library`, `notes`, `libraryMarks`, `focusSessions` khi sync điểm (harness S6 + test); lần đầu demo→UTH xoá v3 demo (test); `mergeUthPayload` giữ task/credits/attention v2 (test cũ 89 pass); `failedCourseIds`/`warnings`/`skippedFiles`/`sources` lưu đủ; `library.sync` số liệu khớp.
+- **Read-only UTH:** code chỉ gọi các API đọc (`core_course_get_contents`, `mod_assign_get_assignments/get_submission_status`, `mod_quiz_get_quizzes_by_courses/get_user_attempts`, `mod_forum_get_forums_by_courses/get_forum_discussions/get_discussion_posts`, `GET fileurl`); **không có** call nộp bài/làm quiz/gửi tin/đánh dấu đọc trên UTH; `dudu:open-external` chỉ UTH; link ngoài mở trình duyệt hệ thống, app không tải. (Không live-verify; theo code.)
+- **IPC/main/preload/App:** `dudu:learning:sync` single-flight `learningInFlight`, chỉ sender gốc nhận progress, guard destroyed; `syncLearningWithAutoLogin`: need-login → saved creds → login → thử lại 1 lần, lỗi trả need-login + username (không log password); `dudu:learning:open-local` chỉ path tương đối trong root + exists; preload bridge `learning.{sync,openLocal,onProgress}` + unsubscribe; `desktop.ts` fallback not-desktop; `handleLearningSync`: demo→`runUthSync` trước → vẫn demo thì dừng + báo; `ok && library` → merge + toast (partial = error style); need-login/not-desktop/error; `handleOpenLocal`; `learningProgress` reset trong finally; `handleSync`/`handleLearningSync` loại trừ nhau + toast; Topbar/Settings/SyncCenter disabled/busy; `dudu:learning:progress` cleanup. (Code review; main/Electron runtime không chạy.)
+- **UI v3:** Materials (tìm không dấu, lọc môn/loại/trạng thái, sort, “Xem thêm”, chọn chi tiết, đọc/ghim ghi `libraryMarks`, mở local/UTH, folder files local/UTH, sync partial/errors/progress, deep link sửa đúng); Assignments (8 demo, 5 tab, search/sort, chi tiết, checklist localStorage `dudu.assignmentChecks.v1` + reload + fallback lỗi lưu + reset, attachments local, deep link đúng kể cả cold reload); Review (6 quiz demo, lọc/trạng thái, flashcard lật/tự đánh giá/kết quả/lịch sử, `dudu.reviewRatings.v1`/`dudu.reviewHistory.v1`, fallback điểm yếu, badges); Notes (tạo/sửa/xoá, Markdown preview an toàn React node, Ctrl+B/I/K/S, liên kết học liệu, confirm khi chuyển/tạo/xoá, reload còn ghi chú; `notes` trong snapshot); Focus (trên); Inbox (6 demo, lọc loại/môn/đọc, đánh dấu đọc/đọc lại, mark-all, `inboxRead`, link UTH); SyncCenter (6 nguồn, tiến độ, lỗi, dung lượng theo môn, nút busy); Dashboard “Tiếp tục học” (3 mục, bỏ folder/label/đã đọc, bookmark ưu tiên); Settings link; Sidebar 10 mục, mobile bottom nav 5 mục, 15 route; CommandPalette 9 kind/18 kết quả, Ctrl+K không còn chồng Notes; `routes.parseHash` route mới; `Settings` xuất/nhập JSON/isSnapshot.
+- **isSnapshot:** demo pass; từ chối library thiếu sync/mảng, id sai kiểu, notes thiếu body, focus minutes âm, marks sai ngày (test 16/17); v3 optional tương thích snapshot v2; giới hạn sâu đã ghi docs.
+- **Focus persistence chi tiết (browser):** start→running; đổi màn `notes`→`focus` vẫn chạy, timer tiếp tục (`24:59 → 24:58`); pause→F5 `24:57 → 24:57`, nút “Tiếp tục”; resume→F5 “Đang chạy”, không reset `25:00`; giả lập hết hạn sau F5 → `focusSessions 4→5`, `studyLog 485→510`, sessionStorage null, UI “Sẵn sàng”, F5 thêm lần nữa vẫn còn; 0 page error. Session key `dudu.focus.active.v1` (sessionStorage — đúng như thiết kế, không phải localStorage).
+- **A11y cơ bản:** labels cho input/select, `aria-pressed` cho toggle, progressbar có min/max/now/text, toast `role=status aria-live`, lỗi sync `role=status`, modal `role=dialog aria-modal` + Escape, nút đóng có aria-label, focus CommandPalette, region headings; ngoại lệ nhỏ mobile-nav ở §4.1.
+- **Không phát hiện** lỗi save/confirm/localStorage key v3 nào khác trong đợt (Notes/Assignments/Review/Focus keys đúng tên, có validate dữ liệu localStorage; checklist reset/lưu lỗi được báo; `confirm` xoá ghi chú/Focus/khôi phục mẫu có).
 
-- **Không đăng nhập UTH / không đọc `uth-account.bin` / không secret** theo yêu cầu task → không thể xác nhận live: POST login thật, lưu/giải mã DPAPI trên máy, auto-login thành công, HTML UTH thật, `inprogress` thật. Các phần này xác nhận bằng code + unit test + docs; root ghi nhận UTH trả 403 tạm thời khi test app thật (rate limit), không phải lỗi logic.
-- **Không chạy/điều khiển Electron thật** trong đợt này (app đang mở có thể là của root); E2E chỉ trên bundle web + preview widget (49 assertion). Tray/kéo widget/DPAPI/notification/form login/auto-sync chưa có E2E tự động (docs đã ghi).
-- Không chạy `npm run package:win`; chỉ đọc `package-app.mjs`/docs. Chưa kiểm tra bản portable/asar/icon/Windows toast/DPAPI trên bản đóng gói.
-- Không kiểm tra đa màn hình/DPI khác, macOS/Linux, nhiều tài khoản/học kỳ.
-- Một số hành vi là đánh đổi có chủ đích & đã ghi docs (không tính lỗi): task UTH last-known-good (event bị xoá thật vẫn giữ); `partial` merge có thể khác `status` main; `coursesEmpty` không lưu trong `SnapshotSync`; `calendarOk` mặc định true khi payload không có report; `now` Tonight chỉ refresh khi snapshot/available đổi; form login luôn logout phiên cũ.
-- Line number theo mốc code ~01:25; repo chưa commit (untracked) nên có thể xê dịch.
+## 6. Live UTH (root chạy thật 14:27–14:34 23/12/2026) & giới hạn kiểm chứng
 
-## 7. Lịch sử v1 (tóm tắt — đã thay bằng v2)
+> **Live UTH ĐÃ chạy thật 1 lần lúc 14:27–14:34 ngày 23/12/2026 (giờ Việt Nam) — do ROOT thực hiện; QA không trực tiếp gọi UTH/live.** Kết quả dưới đây do root báo lại + ảnh chụp dữ liệu thật trong `%TEMP%` (không commit) + QA đọc code live-path 14:33 + QA chạy lại `tsc/test/E2E` lúc 14:37. Đây là **1 lần chạy, 1 tài khoản**, không phải bộ test live lặp lại.
+>
+> **QUAN TRỌNG — legacy vs live path:** toàn bộ QA offline 02:04–02:41 (106 unit, 85 E2E, harness 96/0, browser 27/0, B7/B8, P1-1/P1-2, P2-1..P2-10) test **UI/merge/front-end dùng chung** + **legacy Moodle AJAX path** (`syncLearningViaMoodleAjax`, nay **không dùng**). Live phát hiện UTH **không mở web service** → root thay `syncLearning` bằng state + HTML sau QA; **harness 96/0 KHÔNG test live path mới**. P1/P2 legacy không phải bằng chứng cho live path; live path mới hiện chỉ có 1 lần live + code review, **chưa có fixture/automated test riêng**.
 
-- 22/12/2026, v1 Electron widget vuông: 69 test/37 assertion. Đã phát hiện & root sửa: notification demo; overdue→missing; event `open`; `currentScore` fully-graded; widget đè dashboard/login; `isSnapshot` ngày; HTTP status/timeout; health 0; second-instance/minimized; shortcut; login resolver race; merge task/studyLog; tab Đã xong; reset confirm; CSP; tsconfig electron; CI/README; `linesOf` block/BR; HKII; Planner; low weight-0; ring; README 67→69; toast. Toàn bộ đã xác nhận lại trong v1 và vẫn còn trong v2 (trừ các thay đổi v2 nêu trên).
+### 6.1. Phát hiện lớn & thay đổi đường clone (sau QA offline)
+
+- **P1-L1 (live):** UTH trả **`servicenotavailable`** cho các web service `core_course_get_contents`, `mod_assign_get_assignments`, `mod_quiz_get_quizzes_by_courses`, `mod_forum_get_forums_by_courses`… → **toàn bộ AJAX path legacy không clone được trên UTH thật**. Đây là lỗi chặn live đã được root xử lý trước khi live clone thành công.
+- **Đường clone mới (`syncLearning`, `electron/learning.ts` 14:33:20):** `core_courseformat_get_state` cho state trang khóa học (section id/title/number; cm `id`/`name`/`module`/`url`/`uservisible`) + **scrape HTML** `/mod/assign/index.php`, `/mod/quiz/index.php`, `/mod/forum/index.php`, `/mod/page/view.php`, `/mod/folder/view.php`; tải file từ `/mod/resource/view.php`; tên tệp thật lấy từ **`Content-Disposition`** (đã fix mojibake UTF-8 latin1→utf8, `fileNameFromDisposition`/`fixHeaderEncoding`); folder lấy link `pluginfile.php`; page lấy `.box.generalbox`/`.activity-description`; assign/quiz lấy bảng `table.generaltable`; forum lấy link `discuss.php?d=`.
+- **Legacy AJAX** đổi tên `syncLearningViaMoodleAjax` — giữ lại nhưng **không dùng**. **`main.ts` retry auto-login tối đa 3 lần** khi `need-login` (`syncLearningWithAutoLogin` vòng lặp 3 lần); seri hoá 2 chiều `syncInFlight` ↔ `learningInFlight` để auto-sync widget không chen auto-login; **downloader coi HTML login thay vì file → `need-login`** (`HtmlNeedLoginError`) để main đăng nhập lại rồi clone tiếp; vẫn giữ 80 MB/tệp, 700 MB/tổng, 4 song song, tái sử dụng file local đủ size, chặn `Content-Length` >80 MB.
+
+### 6.2. Kết quả live (1 tài khoản, 14:27–14:34)
+
+- **8 môn; 162 học liệu:** **64 file**, **4 folder**, **10 page**, **84 link**. **75 tệp** → **74 tệp local = 363,4 MB**; **1 tệp bị bỏ vì >80 MB** (“Giáo trình KTCT Mác - Lênin”, 85 MB) → **`partial=true`, 1 warning**; tệp vẫn giữ metadata + link UTH.
+- **39 bài tập** — UI: **3 cần nộp / 7 quá hạn / 19 đã nộp / 10 đã chấm**. **31 quiz**. **0 thông báo** (4 diễn đàn đều 0 thảo luận; notifications rỗng).
+- **3/4 folder có tệp** (tổng **11 tệp con**); 1 folder 0 tệp. **8/10 page có text**.
+- **Snapshot persisted 112.913 ký tự**; reload lại vẫn đủ **162/39/31**; ảnh dữ liệu thật trong `%TEMP%` (không commit).
+- **UI thật OK:** Materials warning 85 MB; Sync “hoàn tất một phần” 363,4 MB 74/75; Assignments 39; sidebar + filename tiếng Việt đúng.
+- **Login/DPAPI:** `loginWithPassword` thủ công thành công, `saved=true` (DPAPI). **Auto-login retry đã kích hoạt thật 1 lần lúc 14:36** (run5: login lại thành công rồi retry, nhưng bị race auto-sync; sau khi seri hoá `syncInFlight` ↔ `learningInFlight` ở 14:37, run6 14:38 clone thành công 74/75; chưa có test tự động riêng cho retry). **`open-local` chưa bấm mở app ngoài thật.**
+- **QA chạy lại 14:37 trên code 14:33:** `npm test` **106/106**, `npx tsc --noEmit` **0**, `node scripts/e2e-smoke.mjs` **85/0** (QA không tự chạy live; không build/package/screenshot mới).
+
+### 6.3. Giới hạn thật của live path mới (đã ghi nhận; không tính lỗi chặn)
+
+- **Bài tập — chỉ index:** **chưa clone description/attachments/intro**; không có `openAt`/`cutoffAt`/`submittedAt`; status suy từ text bảng (3 cần nộp/7 quá hạn/19 đã nộp/10 đã chấm); `grade/maxGrade` từ cột điểm; URL UTH.
+- **Quiz — chỉ index:** **chưa clone `attemptsAllowed`, `timeLimitMinutes`, `attemptsUsed`** (`attemptsUsed=0`); không có `openAt`; `bestGrade`/`maxGrade`/`closeAt` từ bảng index; không có attempt thật.
+- **Inbox/diễn đàn:** chỉ có nếu diễn đàn có discussion; chỉ subject + link; **không scrape body/replies/author/postedAt**; `unread=false`; live 0 discussion nên **0 item**.
+- **Page/Book/khác:** Page lấy text (8/10 có text); **Book/lesson/h5p/choice/glossary… chỉ metadata/link**.
+- **`modifiedAt` hầu hết không có** (chỉ page `.modified` best-effort; resource/folder/url/… không).
+- **Tên tệp:** resource lấy từ `Content-Disposition` (dynamicName); folder lấy từ link text; file không có disposition có thể lệch/không đẹp; **file 85 MB >80 MB bị bỏ đúng thiết kế → partial** (vẫn metadata/link).
+- **Chưa live-verify đầy đủ:** retry auto-login đến khi hoàn tất trong 1 lần bấm (run6 khởi đầu với phiên còn hạn; run5 xác nhận login lại + retry nhưng hỏng do race, đã seri hoá 14:37), `need-login` khi downloader gặp HTML login, `open-local`, logout/session flow, package 0.3.0 cuối. `core_courseformat_get_state` + HTML scrape phụ thuộc giao diện Moodle hiện hành — UTH đổi theme/version/SSO cần kiểm lại.
+- **Mẫu live nhỏ:** 1 tài khoản / 1 học kỳ / 1 lần; chưa gặp quiz có attempt thật, diễn đàn có discussion, file trùng tên, folder lớn, lỗi mạng giữa chừng, HTML maintenance/Cloudflare thật.
+- **Chưa có automated test/fixture cho live path mới:** 106 unit + 85 E2E hiện vẫn là test cũ + UI; harness 96/0 chỉ legacy. **Cần bổ sung** fixture `core_courseformat_get_state`, HTML assign/quiz/forum/page/folder, `Content-Disposition` UTF-8, `need-login` giữa download → chạy lại trước khi coi live path ổn định.
+
+### 6.4. QA offline không gọi UTH — giới hạn cũ vẫn còn
+
+- **QA offline không gọi `courses.ut.edu.vn`**, không đăng nhập, không đọc `uth-account.bin`/cookie/session; **không tự chạy live** — live 14:27–14:34 do root thực hiện. Các mục P1/P2 offline (legacy + UI) đã kiểm bằng code/fixture/demo/browser.
+- **E2E của QA** vẫn chỉ trên web bundle `dist/` + preview widget (không tự động hoá Electron/tray/DPAPI); live app do root điều khiển. QA không trực tiếp xác nhận `open-local`/tray/notification/DPI thật.
+- **Không chạy `npm run package:win`**; QA không xác nhận portable/asar/icon/Windows SmartScreen/package 0.3.0 mới (root sẽ đóng gói lại sau live).
+- **Không chạy CI GitHub Actions**, macOS/Linux, đa màn hình/DPI, nhiều tài khoản/học kỳ, trình đọc màn hình thật, pixel-diff với Figma.
+- **`isSnapshot`/nhập JSON thật** chưa test; giới hạn validate sâu như cũ (§4.2).
+- **Tài liệu khác tại thời điểm QA cập nhật (14:36–14:40) vẫn ghi “chưa live-verify”** (`README.md`, `docs/ARCHITECTURE.md`, `docs/PRIVACY.md` chỉnh lần cuối trước live ~02:39 — QA không sửa các file này theo ràng buộc); root/docs cần cập nhật đồng bộ với kết quả live ở mục này.
+- **Cần làm tiếp:** (1) fixture/automated test cho live path (`state`+HTML); (2) live lần 2 khi có quiz attempt/forum discussion/assignment attachment để kiểm mapping; (3) test auto-login retry 3 + `need-login` giữa download + `open-local`; (4) nếu muốn đủ tính năng: clone assignment description/attachments, quiz attempts/timeLimit, forum body/replies.
+- **Giới hạn thời gian:** offline 02:04–02:41; live 14:27–14:34; QA cập nhật 14:36–14:46. Nếu root sửa code/docs tiếp sau 14:46, cần chạy lại `tsc/test/build/e2e` + fixture/live tương ứng và cập nhật báo cáo này.
+
+## 7. Lịch sử v2 (tóm tắt — bản đầy đủ ở `git show 8ffeb7f:docs/QA_REPORT.md`)
+
+- **v2 (23/12/2026, 01:00–01:27, task-6):** 89 test / 5 file (analytics 27, storage 13, uthParser 29, v2 20), E2E 49 assertion; 0 P0/P1/P2 còn lại sau khi root sửa 5 P1 + các P2 (deadline quá hạn/last-known-good, low weight 0, đổi tài khoản, auto-login sai credential, quiz vừa chấm; re-merge changes, Tonight deferred, credits, undo, docs…). Toàn bộ 89 test v2 vẫn pass trong v3 hiện tại (nằm trong 106/106).
+- **v1 (22/12):** 69 test / 37 assertion; các lỗi đã sửa trong v1 vẫn giữ (theo báo cáo v2 trước đây).
+- **v3 (đợt này):** 02:05 baseline 103 test/80 E2E → P1 02:14 → P2 02:15–02:22 → 106 test/85 E2E → P2-9/B7 02:29 → chốt tạm 02:33 → P2-10 mobile-nav 02:37 → QA re-check tsc/E2E/B8 02:38–02:39 → chốt offline 02:40 → **14:27–14:34 root chạy live UTH (path mới): web service AJAX `servicenotavailable` → thay `syncLearning` bằng state+HTML (14:33), live thành công 8 môn/162 học liệu/39 bài tập/31 quiz/74 tệp; 14:36–14:46 QA cập nhật báo cáo + chạy lại tsc/test/E2E (106/85) 14:37**. Bản v2 cũ (141 dòng) không còn hiển thị ở đây để đầu bài là trạng thái v3; nội dung đầy đủ vẫn ở `8ffeb7f`.
 
 ## 8. Lệnh & repro đã chạy (tóm tắt)
 
 ```powershell
-npx tsc --noEmit     # 0 lỗi
-npx vitest run       # 89/89 pass — analytics 27, storage 13, uthParser 29, v2 20
-npm run build        # OK — vite dashboard/island + esbuild main/preload
-npm run test:e2e     # 49 assertion pass, 0 page error
+# Tại repo (Node v24.18.0, npm 11.16.0, Chrome 159.0.8154.108, Windows; TZ Asia/Ho_Chi_Minh), offline 02:04–02:40; live-path re-check 14:37
+npx tsc --noEmit               # 0 lỗi (14:37 trên code live-path 14:33; trước đó 02:39)
+npm test                       # 106/106 — 5 file (analytics 27, storage 13, uthParser 29, v2 20, learning 17) (14:37; trước đó 02:33)
+npm run build                  # OK — vite dashboard/island + esbuild main/preload (QA 02:30); root rebuild dist 02:36:02 sau P2-10; QA chưa build lại sau live-path 14:33
+node scripts/e2e-smoke.mjs     # 85 assertion, 0 page error (14:37; trước đó 02:39)
+node scripts/screenshot.mjs    # OK — ghi docs/screenshots/01…20 (02:27)
 
-# bundle esbuild (node) — repro đã chạy:
-#  P1-1: previous UTH có dueAt quá hạn 3 ngày + task uth-event-old; payload calendarOk=true thiếu event
-#        → sau sửa: dueAt giữ, task giữ, changes không còn deadline-removed; trước sửa: mất dueAt/task + deadline-removed
-#  P1-2: mdt + {weight:0,score:2} → trước: attention low-zero-low, mất low-mdt-a1; sau: low-mdt-a1
-#  P1-5: quiz graded 9.0 + close event −2h → trước: task uth-event-12 "Quá hạn", changes added+removed;
-#        sau: assessment dueAt giữ, tasks=[], attention=[], changes=[grade-added]
-#  Tonight: 1 task 50′ + 30′ → block 25′ + deferred 25′ + message "Có khoảng 50 phút…"
-#  empty report: 2 môn, 1 rỗng → partial=true, coursesUpdated=1/2, failed=0, course cũ giữ 4 assessments
-#  merge 2 lần cùng payload: trước sửa m2=[]; sau sửa m1=['grade-changed'] → m2=['grade-changed'] (đã xác nhận)
+# Temp (không nằm trong repo): %TEMP%\qa-v3-notes\
+# learning-harness.mjs — bundle electron/learning.ts thật (stub electron+uth) + fixture Moodle 4.5 — **LEGACY AJAX PATH** (syncLearning cũ/nay syncLearningViaMoodleAjax; KHÔNG áp live path mới state+HTML):
+#   96 check PASS / 0 fail — S1 happy path (resource/folder/url/label/page/book; assignment grade object/scalar/0/ungraded;
+#   quiz finished/inprogress; forum id/unread/replies/author/body/fallback; progress; sources; modifiedAt),
+#   S2 resolveLearningFile (9 path xấu reject / 3 đường dẫn hợp lệ accept), S3 tải tệp (HTML maintenance, >80MB khai báo,
+#   >80MB thực, 500, file ok khác vẫn tải, concurrency max=4, trùng tên → trung.txt + trung-2.txt, cả 2 nội dung còn),
+#   S4 trust (contents/failedCourseIds; per-forum/per-assignment-status/per-quiz-attempts lỗi → sources.*=false → merge giữ
+#   inbox/assignments/quizzes cũ; Moodle warnings → partial+errors; nested localPath folder/attachment giữ; merged inbox cũ),
+#   S5 isSnapshot info (5 giới hạn đã ghi docs), S6 mergeUthPayload giữ library/notes/marks/focus.
+# qa-ui-extra.mjs — Chrome headless (preview 4190): 27 check PASS / 0 fail
+#   B1 Materials cold reload deep link 99999 (+ Assignments); B2 Notes Ctrl+K (palette false, link vẫn chèn);
+#   B3 Focus: đổi màn, F5 paused/running, hết hạn sau F5 (+session/studyLog/UI); B6 mock desktop bridge: topbar disabled khi clone,
+#   clone lúc grade sync pending → toast + không gọi learning.sync; B2/B4/B5 ghi INFO giới hạn docs (không tính fail).
+# qa-deeplink-edge.mjs — B7: cold reload 99999 → user chọn all → snapshot update → all (PASS sau fix).
+# qa-mobilenav.mjs — B8: viewport 390×844, #/courses/ktct → chỉ “Học liệu” có active + aria-current="page" (PASS sau P2-10);
+#   0 page error. (Root báo sửa 02:37; file Navigation.tsx mtime 02:35:50; dist build 02:36:02; QA chạy 02:39.)
+
+# Live UTH (root chạy 14:27–14:34; QA KHÔNG gọi UTH): 8 môn; 162 học liệu (64 file, 4 folder, 10 page, 84 link);
+#   75 tệp → 74 local = 363,4 MB, 1 tệp 85 MB >80 MB bị bỏ → partial=true, 1 warning; 39 bài tập (3 cần nộp/7 quá hạn/
+#   19 đã nộp/10 đã chấm); 31 quiz; 0 thông báo; 3/4 folder có tệp (11 tệp con); 8/10 page có text;
+#   snapshot 112.913 ký tự, reload lại đủ 162/39/31; ảnh dữ liệu thật lưu %TEMP% (không commit). Chi tiết §6.
 ```
 
-*Báo cáo này chỉ ghi `docs/QA_REPORT.md`; không sửa file nào khác, không commit/push.*
+- Harness/browser tạm dùng `esbuild`/`playwright-core`/`vite` của repo, chạy ngoài repo; **không thêm file nào vào `tests/`/`scripts/`**.
+- **File đã sửa bởi QA:** chỉ `docs/QA_REPORT.md` (offline 02:40; cập nhật live lần cuối 14:46). Ngoài ra `node scripts/screenshot.mjs` ghi lại `docs/screenshots/01…20.png` theo yêu cầu task; `npm run build` cập nhật `dist/` + `dist-electron/` (artifact sinh ra, không phải source; root rebuild/package sau P2-10 và sau live). Không sửa `src/tests/scripts/electron/README/design`; không commit/push.
+- **Test mới của root trong đợt (không do QA viết):** `tests/learning.test.ts` 17 test (thêm `isSnapshot` v3 + localPath tệp con); E2E 85 assertion (thêm thư mục 3 tệp con, Focus F5 paused, Ctrl+K Notes).
+
+*Báo cáo QA v3 — task-14 — read-only với code, chỉ ghi `docs/QA_REPORT.md`. QA offline 02:04–02:41 (legacy AJAX + UI/merge); live UTH 14:27–14:34 do root chạy thật (path mới state + HTML scrape) — QA không trực tiếp gọi UTH; live path mới cần bổ sung fixture/automated test (§6).*
+
+## 9. Cập nhật cuối của root sau QA (14:38–14:41 ngày 23/12/2026)
+
+- **Run6 live 14:38:** sau khi sửa nốt (a) filename Content-Disposition UTF-8 — tên tệp/localPath tiếng Việt đúng, không còn mojibake; (b) downloader gặp HTML login → `HtmlNeedLoginError` → `need-login`; (c) `syncLearningWithAutoLogin` thử auto-login tối đa **3 lần**; (d) seri hoá 2 chiều `dudu:uth:sync` ↔ `dudu:learning:sync` (tránh auto-sync widget chen auto-login), clone lại thành công: **162 học liệu, 74/75 tệp local, 363,4 MB, 39 bài tập, 31 quiz, 0 inbox; partial 1 warning (85 MB); snapshot 112.913 ký tự, reload còn đủ; 6 ảnh data thật trong %TEMP%.**
+- **Run5 14:36:** xác nhận `need-login` do hết phiên giữa clone → main gọi `loginWithCredentials` thành công, retry clone; nhưng bị race auto-sync widget nên hết phiên lần nữa. Sau khi seri hoá ở (d), run6 thành công. Vì vậy "auto-login retry chưa kích hoạt" ở §6 trước đó được thay bằng kết quả này; **chưa có test tự động** cho kịch bản retry.
+- **Chốt kỹ thuật 14:39:** `npx tsc --noEmit` 0; `npm test` **106/106**; `node scripts/e2e-smoke.mjs` **85 assertion / 0 page error**; `npm run build` OK; `npm run package:win` OK → `release/DuDu × UTH-win32-x64/` **0.3.0 cuối (gồm crawler HTML/state + serialization)**. QA không chạy lại live/package; bằng chứng live do root chạy trên app dev + CDP, dữ liệu thật trong userData (không commit).
+- **Các giới hạn ở §6.3 vẫn đúng** (assignment index-only, quiz attempts/time-limit, inbox 0, Book/lesson metadata, modifiedAt, open-local chưa mở app ngoài thật, 1 tài khoản/1 lần, chưa fixture tự động cho live path). P0/P1/P2 còn mở: **0/0/0**.

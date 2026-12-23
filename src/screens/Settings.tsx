@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import {
   BellRing,
+  CloudDownload,
   Clock3,
   Download,
   ExternalLink,
@@ -311,7 +312,7 @@ export function SettingsScreen({
               <span className="settings-icon tint-mint"><RefreshCw size={18} /></span>
               <div>
                 <h2>Kết nối UTH</h2>
-                <p>Đồng bộ điểm, trọng số và lịch từ courses.ut.edu.vn bằng phiên đăng nhập của bạn.</p>
+                <p>Đồng bộ điểm, trọng số, lịch từ courses.ut.edu.vn; clone học liệu, bài tập, quiz và thông báo trong Trung tâm đồng bộ.</p>
               </div>
             </div>
             <div className="connection-card">
@@ -340,6 +341,9 @@ export function SettingsScreen({
                   <RefreshCw size={16} className={syncing ? 'spin' : undefined} />
                   {syncing ? 'Đang đồng bộ…' : 'Đồng bộ UTH'}
                 </button>
+                <a className="btn btn-ghost" href="#/sync">
+                  <CloudDownload size={16} /> Trung tâm đồng bộ
+                </a>
                 <button type="button" className="btn btn-ghost" onClick={() => void logoutUth()}>
                   Đăng xuất UTH
                 </button>

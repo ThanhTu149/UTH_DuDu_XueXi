@@ -1,5 +1,6 @@
 import type { Assessment, Course, Snapshot, StudyDay } from '../types';
 import { addDays, localDateKey } from '../lib/date';
+import { buildDemoLearning } from './demoLearning';
 
 type AssessmentSeed = Omit<Assessment, 'id'> & { id?: string };
 
@@ -361,6 +362,8 @@ export function buildDemoSnapshot(now: Date = new Date()): Snapshot {
     },
   ];
 
+  const learning = buildDemoLearning(now);
+
   return {
     version: 1,
     source: 'demo',
@@ -383,5 +386,9 @@ export function buildDemoSnapshot(now: Date = new Date()): Snapshot {
       lowGradeThreshold: 8.0,
       reminders: true,
     },
+    library: learning.library,
+    notes: learning.notes,
+    libraryMarks: learning.libraryMarks,
+    focusSessions: learning.focusSessions,
   };
 }

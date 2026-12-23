@@ -1,4 +1,9 @@
-import type { DesktopLoginResult, DesktopSyncResult } from '../types';
+import type {
+  DesktopLoginResult,
+  DesktopSyncResult,
+  LearningSyncProgress,
+  LearningSyncResult,
+} from '../types';
 
 export interface DesktopBridge {
   isElectron: true;
@@ -16,6 +21,11 @@ export interface DesktopBridge {
     account(): Promise<{ hasSaved: boolean; username: string | null }>;
     check(): Promise<{ loggedIn: boolean }>;
     logout(): Promise<{ ok: boolean; message: string }>;
+  };
+  learning: {
+    sync(): Promise<LearningSyncResult>;
+    openLocal(relativePath: string): Promise<{ ok: boolean; message?: string }>;
+    onProgress(callback: (progress: LearningSyncProgress) => void): () => void;
   };
   notify(payload: { title: string; body: string }): Promise<void>;
   openExternal(url: string): Promise<boolean>;
@@ -75,4 +85,42 @@ export async function requestUthLogin(): Promise<DesktopLoginResult> {
       message: error instanceof Error ? error.message : String(error),
     };
   }
+}
+
+export async function requestLearningSync(): Promise<LearningSyncResult> {
+  const bridge = desktopBridge();
+  if (!bridge?.learning) {
+    return {
+      ok: false,
+      status: 'not-desktop',
+      message: 'Clone học liệu UTH chỉ có trong ứng dụng desktop DuDu × UTH.',
+    };
+  }
+  try {
+    return await bridge.learning.sync();
+  } catch (error) {
+    return {
+      ok: false,
+      status: 'error',
+      message: error instanceof Error ? error.message : String(error),
+    };
+  }
+}
+
+export async function openLearningLocal(relativePath: string): Promise<{ ok: boolean; message?: string }> {
+  const bridge = desktopBridge();
+  if (!bridge?.learning) {
+    return { ok: false, message: 'Chỉ mở được tệp đã tải trong ứng dụng desktop.' };
+  }
+  try {
+    return await bridge.learning.openLocal(relativePath);
+  } catch (error) {
+    return { ok: false, message: error instanceof Error ? error.message : String(error) };
+  }
+}
+
+export function onLearningProgress(callback: (progress: LearningSyncProgress) => void): () => void {
+  const bridge = desktopBridge();
+  if (!bridge?.learning?.onProgress) return () => {};
+  return bridge.learning.onProgress(callback);
 }

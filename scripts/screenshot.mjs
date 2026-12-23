@@ -128,11 +128,38 @@ try {
   await go(desktop, '#/tonight');
   await logLayout(desktop, 'tonight');
   await desktop.screenshot({ path: path.join(outDir, '11-tonight.png') });
+  await go(desktop, '#/materials');
+  await logLayout(desktop, 'materials');
+  await desktop.screenshot({ path: path.join(outDir, '12-hoc-lieu.png') });
+  await go(desktop, '#/assignments');
+  await logLayout(desktop, 'assignments');
+  await desktop.screenshot({ path: path.join(outDir, '13-bai-tap.png') });
+  await go(desktop, '#/review');
+  await logLayout(desktop, 'review');
+  await desktop.screenshot({ path: path.join(outDir, '14-on-tap.png') });
+  await go(desktop, '#/notes');
+  await logLayout(desktop, 'notes');
+  await desktop.screenshot({ path: path.join(outDir, '15-ghi-chu.png') });
+  await go(desktop, '#/focus');
+  await logLayout(desktop, 'focus');
+  await desktop.screenshot({ path: path.join(outDir, '16-tap-trung.png') });
+  await go(desktop, '#/inbox');
+  await logLayout(desktop, 'inbox');
+  await desktop.screenshot({ path: path.join(outDir, '17-thong-bao.png') });
+  await go(desktop, '#/sync');
+  await logLayout(desktop, 'sync');
+  await desktop.screenshot({ path: path.join(outDir, '18-trung-tam-dong-bo.png') });
   await desktopCtx.close();
 
   const { context: mobileCtx, page: mobile } = await createPage({ width: 390, height: 844 });
   await go(mobile, '#/overview');
   await mobile.screenshot({ path: path.join(outDir, '08-mobile-dashboard.png') });
+  await go(mobile, '#/materials');
+  await mobile.waitForTimeout(400);
+  await mobile.screenshot({ path: path.join(outDir, '19-mobile-hoc-lieu.png') });
+  await go(mobile, '#/focus');
+  await mobile.waitForTimeout(400);
+  await mobile.screenshot({ path: path.join(outDir, '20-mobile-tap-trung.png') });
   await mobileCtx.close();
 
   const islandUrl = new URL('island.html', base).href;

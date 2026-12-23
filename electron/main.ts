@@ -13,9 +13,15 @@ import {
 } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { DesktopLoginResult, DesktopSyncResult } from '../src/types';
+import type {
+  DesktopLoginResult,
+  DesktopSyncResult,
+  LearningSyncProgress,
+  LearningSyncResult,
+} from '../src/types';
 import { clearUthAccount, getUthAccountHint, loadUthAccount, saveUthAccount } from './credentials';
 import { UTH_ORIGIN, checkUthAuth, loginWithCredentials, logoutUth, syncUth } from './uth';
+import { resolveLearningFile, syncLearning } from './learning';
 
 const ISLAND_COMPACT_WIDTH = 360;
 const ISLAND_COMPACT_HEIGHT = 360;
@@ -37,6 +43,7 @@ let ignoreMovedUntil = 0;
 let islandAnchor = { x: 0, centerY: 0 };
 let shortcutAvailable = false;
 let syncInFlight: Promise<DesktopSyncResult> | null = null;
+let learningInFlight: Promise<LearningSyncResult> | null = null;
 
 const appRoot = app.getAppPath();
 const distDir = path.join(appRoot, 'dist');
@@ -450,6 +457,28 @@ async function syncWithAutoLogin(): Promise<DesktopSyncResult> {
   return result;
 }
 
+async function syncLearningWithAutoLogin(
+  onProgress: (progress: LearningSyncProgress) => void,
+): Promise<LearningSyncResult> {
+  let result = await syncLearning(onProgress);
+  // UTH có phiên rất ngắn (~60 giây) nên clone có thể hết phiên giữa chừng;
+  // thử tự đăng nhập lại tối đa 2 lần rồi clone tiếp.
+  for (let attempt = 0; attempt < 3 && result.status === 'need-login'; attempt += 1) {
+    const saved = await loadUthAccount();
+    if (!saved) return result;
+    const login = await loginWithCredentials(saved.username, saved.password);
+    if (!login.ok) {
+      return {
+        ok: false,
+        status: 'need-login',
+        message: `Không tự đăng nhập được bằng tài khoản đã lưu (${saved.username}): ${login.message}`,
+      };
+    }
+    result = await syncLearning(onProgress);
+  }
+  return result;
+}
+
 // ---------------------------------------------------------------------------
 // Tray + app lifecycle
 // ---------------------------------------------------------------------------
@@ -502,13 +531,36 @@ function registerIpc(): void {
     islandWin?.hide();
   });
   ipcMain.handle('dudu:uth:sync', async (): Promise<DesktopSyncResult> => {
-    // Gộp các lời gọi đồng bộ song song để không mở nhiều luồng fetch cùng lúc.
-    if (!syncInFlight) {
+  // Gộp các lời gọi đồng bộ song song để không mở nhiều luồng fetch cùng lúc.
+  // Nếu đang clone học liệu, chờ clone xong (và không tự đăng nhập chồng) rồi mới sync điểm.
+  if (learningInFlight) await learningInFlight.catch(() => {});
+  if (!syncInFlight) {
       syncInFlight = syncWithAutoLogin().finally(() => {
         syncInFlight = null;
       });
     }
     return syncInFlight;
+  });
+  ipcMain.handle('dudu:learning:sync', async (event): Promise<LearningSyncResult> => {
+    // Chờ sync điểm/lịch (nếu đang chạy) để auto-login không đụng nhau.
+    if (syncInFlight) await syncInFlight.catch(() => {});
+    if (!learningInFlight) {
+      const onProgress = (progress: LearningSyncProgress) => {
+        if (!event.sender.isDestroyed()) event.sender.send('dudu:learning:progress', progress);
+      };
+      learningInFlight = syncLearningWithAutoLogin(onProgress).finally(() => {
+        learningInFlight = null;
+      });
+    }
+    return learningInFlight;
+  });
+  ipcMain.handle('dudu:learning:open-local', async (_event, relativePath: unknown) => {
+    const fullPath = resolveLearningFile(typeof relativePath === 'string' ? relativePath : '');
+    if (!fullPath || !fs.existsSync(fullPath)) {
+      return { ok: false, message: 'Không tìm thấy tệp đã tải trên máy này.' };
+    }
+    const error = await shell.openPath(fullPath);
+    return error ? { ok: false, message: error } : { ok: true };
   });
   ipcMain.handle(
     'dudu:uth:login-password',

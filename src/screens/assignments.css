@@ -1,0 +1,1712 @@
+/* ================================================================== */
+/* DuDu × UTH v3 — Bài tập & hạn nộp (Figma 04)                       */
+/* Phạm vi: chỉ trong .assignments-page; mọi class có tiền tố           */
+/* assignments-. Token lấy từ v2 (giấy ấm, xanh rừng, coral, amber).    */
+/* ================================================================== */
+
+.assignments-page {
+  --assignments-ink: var(--ink, #172c25);
+  --assignments-muted: var(--muted, #53675f);
+  --assignments-line: var(--line, #e5e8df);
+  --assignments-surface: var(--surface, #ffffff);
+  --assignments-primary: var(--primary, #07594b);
+  --assignments-primary-strong: var(--primary-strong, #123d32);
+  --assignments-soft: var(--primary-soft, #e4f3e8);
+  --assignments-coral: var(--coral, #c75b43);
+  --assignments-coral-ink: var(--coral-ink, #8c3c21);
+  --assignments-amber-ink: var(--amber-ink, #755015);
+  color: var(--assignments-ink);
+}
+
+/* ------------------------------------------------------------------ */
+/* Header                                                              */
+/* ------------------------------------------------------------------ */
+
+.assignments-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  margin: 2px 0 20px;
+}
+
+.assignments-header-copy {
+  min-width: 0;
+}
+
+.assignments-title {
+  margin: 0;
+  color: var(--assignments-ink);
+  font-size: 32px;
+  font-weight: 800;
+  letter-spacing: -0.045em;
+  line-height: 1.08;
+}
+
+.assignments-subtitle {
+  margin: 9px 0 0;
+  color: var(--assignments-muted);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.assignments-calendar-link {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 38px;
+  padding: 0 15px;
+  border: 1px solid #dde5dc;
+  border-radius: 12px;
+  background: var(--assignments-surface);
+  color: var(--assignments-ink);
+  font-size: 11.5px;
+  font-weight: 700;
+  line-height: 1.2;
+  white-space: nowrap;
+  text-decoration: none;
+  box-shadow: 0 12px 24px -24px rgba(18, 61, 50, 0.45);
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.assignments-calendar-link:hover {
+  border-color: #bfd2c3;
+  background: #f8faf7;
+  color: var(--assignments-primary-strong);
+}
+
+/* ------------------------------------------------------------------ */
+/* Nút & liên kết dùng chung                                           */
+/* ------------------------------------------------------------------ */
+
+.assignments-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 40px;
+  min-width: 0;
+  padding: 0 15px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 700;
+  line-height: 1.2;
+  text-align: center;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease,
+    transform 0.15s ease;
+}
+
+.assignments-btn:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.assignments-btn-primary {
+  background: var(--assignments-primary);
+  color: #ffffff;
+  box-shadow: 0 14px 24px -16px rgba(7, 89, 75, 0.7);
+}
+
+.assignments-btn-primary:hover:not(:disabled) {
+  background: var(--assignments-primary-strong);
+}
+
+.assignments-btn-primary:disabled {
+  background: #92a9a0;
+  color: #ffffff;
+  opacity: 0.72;
+  box-shadow: none;
+  cursor: not-allowed;
+}
+
+.assignments-btn-secondary {
+  border-color: #cfdcd2;
+  background: var(--assignments-surface);
+  color: var(--assignments-primary-strong);
+}
+
+.assignments-btn-secondary:hover {
+  border-color: #b7cfbe;
+  background: #f7faf6;
+}
+
+.assignments-text-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--assignments-primary);
+  font-size: 11.5px;
+  font-weight: 700;
+  line-height: 1.4;
+  text-decoration: none;
+}
+
+.assignments-text-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.assignments-text-button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--assignments-primary);
+  font: inherit;
+  font-size: 10.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.assignments-text-button:hover {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+/* ------------------------------------------------------------------ */
+/* Filter bar                                                          */
+/* ------------------------------------------------------------------ */
+
+.assignments-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 16px;
+  padding: 12px 14px;
+  border: 1px solid var(--assignments-line);
+  border-radius: 16px;
+  background: var(--assignments-surface);
+  box-shadow: 0 20px 36px -34px rgba(18, 61, 50, 0.48);
+}
+
+.assignments-search {
+  display: flex;
+  flex: 1 1 200px;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  max-width: 300px;
+  height: 38px;
+  padding: 0 10px 0 12px;
+  border: 1px solid var(--assignments-line);
+  border-radius: 11px;
+  background: #fdfdfb;
+  color: var(--assignments-muted);
+  transition: border-color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
+}
+
+.assignments-search:focus-within {
+  border-color: #9fc3b2;
+  background: var(--assignments-surface);
+  box-shadow: 0 0 0 3px rgba(7, 89, 75, 0.09);
+}
+
+.assignments-search > svg {
+  color: #7c9086;
+}
+
+.assignments-search input {
+  flex: 1;
+  width: 100%;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--assignments-ink);
+  font: inherit;
+  font-size: 11.5px;
+}
+
+.assignments-search input::placeholder {
+  color: #899a91;
+  opacity: 1;
+}
+
+.assignments-search-clear {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: #eef2ed;
+  color: #53675f;
+  cursor: pointer;
+}
+
+.assignments-search-clear:hover {
+  background: #e2ebe3;
+  color: var(--assignments-primary-strong);
+}
+
+.assignments-select-wrap {
+  position: relative;
+  flex: 0 1 152px;
+  min-width: 128px;
+}
+
+.assignments-select {
+  width: 100%;
+  height: 38px;
+  padding: 0 30px 0 12px;
+  border: 1px solid var(--assignments-line);
+  border-radius: 11px;
+  background: #fdfdfb;
+  color: var(--assignments-ink);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  cursor: pointer;
+  appearance: none;
+  -webkit-appearance: none;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.assignments-select:hover {
+  border-color: #bfd3c5;
+  background: var(--assignments-surface);
+}
+
+.assignments-select:focus-visible {
+  outline: 2px solid var(--assignments-primary);
+  outline-offset: 1px;
+  border-color: #9fc3b2;
+}
+
+.assignments-select-wrap > svg {
+  position: absolute;
+  top: 50%;
+  right: 10px;
+  color: #6d8177;
+  pointer-events: none;
+  transform: translateY(-50%);
+}
+
+.assignments-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.assignments-tab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--assignments-line);
+  border-radius: 999px;
+  background: var(--assignments-surface);
+  color: #54675e;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.assignments-tab:hover {
+  border-color: #c1d5c6;
+  background: #f8faf7;
+  color: var(--assignments-ink);
+}
+
+.assignments-tab-sep {
+  color: #9aaba2;
+}
+
+.assignments-tab-count {
+  color: #5f766a;
+  font-size: 10px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.assignments-tab-active,
+.assignments-tab-active:hover {
+  border-color: #c3d9c7;
+  background: #e9f3e7;
+  color: var(--assignments-primary-strong);
+  font-weight: 700;
+}
+
+.assignments-tab-active .assignments-tab-sep {
+  color: #8aaa97;
+}
+
+.assignments-tab-active .assignments-tab-count {
+  color: var(--assignments-primary);
+}
+
+/* ------------------------------------------------------------------ */
+/* Kết quả + layout 2 cột                                              */
+/* ------------------------------------------------------------------ */
+
+.assignments-results {
+  min-width: 0;
+}
+
+.assignments-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.02fr) minmax(0, 1fr);
+  align-items: start;
+  gap: 16px;
+}
+
+.assignments-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+}
+
+/* ------------------------------------------------------------------ */
+/* Panel danh sách bài tập                                             */
+/* ------------------------------------------------------------------ */
+
+.assignments-list-panel,
+.assignments-detail {
+  min-width: 0;
+  border: 1px solid var(--assignments-line);
+  border-radius: 20px;
+  background: var(--assignments-surface);
+  box-shadow: 0 26px 46px -40px rgba(18, 61, 50, 0.48);
+}
+
+.assignments-list-panel {
+  display: flex;
+  flex-direction: column;
+  padding: 18px 18px 14px;
+}
+
+.assignments-list-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 2px 2px 0;
+}
+
+.assignments-list-title {
+  margin: 0;
+  color: var(--assignments-ink);
+  font-size: 19px;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  line-height: 1.25;
+}
+
+.assignments-list-sub {
+  margin: 5px 0 0;
+  color: var(--assignments-muted);
+  font-size: 10.5px;
+  line-height: 1.4;
+}
+
+.assignments-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.assignments-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 11px;
+  width: 100%;
+  min-width: 0;
+  padding: 10px 11px 10px 10px;
+  border: 1px solid var(--assignments-line);
+  border-radius: 13px;
+  background: var(--assignments-surface);
+  color: var(--assignments-ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.assignments-row:hover {
+  border-color: #c6d8ca;
+  background: #fbfcfa;
+}
+
+.assignments-row:focus-visible {
+  outline: 2px solid var(--assignments-primary);
+  outline-offset: 2px;
+}
+
+.assignments-row-active,
+.assignments-row-active:hover {
+  border-color: #b8d0bd;
+  background: linear-gradient(180deg, #f0f7ee 0%, #eaf4e8 100%);
+  box-shadow: 0 12px 22px -20px rgba(7, 89, 75, 0.45);
+}
+
+.assignments-row-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: #eef5ed;
+  color: var(--assignments-primary);
+  transition: background 0.15s ease, box-shadow 0.15s ease;
+}
+
+.assignments-row-active .assignments-row-icon {
+  background: #ffffff;
+  box-shadow: 0 6px 12px -10px rgba(7, 89, 75, 0.35);
+}
+
+.assignments-row-main {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.assignments-row-title {
+  color: var(--assignments-ink);
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.assignments-row-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 3px 5px;
+  color: var(--assignments-muted);
+  font-size: 10.5px;
+  line-height: 1.4;
+}
+
+.assignments-row-course {
+  font-weight: 500;
+}
+
+.assignments-row-sep {
+  color: #a8b5ae;
+}
+
+.assignments-row-due {
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.assignments-row-due-overdue {
+  color: var(--assignments-coral-ink);
+  font-weight: 700;
+}
+
+.assignments-row-chevron {
+  color: #9aaba2;
+  transition: color 0.15s ease, transform 0.15s ease;
+}
+
+.assignments-row:hover .assignments-row-chevron {
+  transform: translateX(1px);
+}
+
+.assignments-row-active .assignments-row-chevron {
+  color: var(--assignments-primary);
+}
+
+/* Chip trạng thái — tone map theo assignmentStatusMeta (v2). */
+.assignments-status {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+  letter-spacing: 0.005em;
+  white-space: nowrap;
+}
+
+.assignments-status-ok {
+  background: #e3f2e6;
+  color: #1e6b51;
+}
+
+.assignments-status-warn {
+  background: #fbefd9;
+  color: #835612;
+}
+
+.assignments-status-bad {
+  background: #fbe2d6;
+  color: #9c3f25;
+}
+
+.assignments-status-blue {
+  background: #e8eff8;
+  color: #375d84;
+}
+
+.assignments-status-neutral {
+  background: #eef1ed;
+  color: #5d6d64;
+}
+
+.assignments-status-lg {
+  padding: 6px 12px;
+  font-size: 10.5px;
+}
+
+.assignments-list-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+  margin-top: 14px;
+  padding: 12px 2px 0;
+  border-top: 1px solid var(--assignments-line);
+}
+
+.assignments-sync-note {
+  display: inline-flex;
+  align-items: flex-start;
+  gap: 6px;
+  min-width: 0;
+  color: #5e7369;
+  font-size: 9.5px;
+  line-height: 1.5;
+}
+
+.assignments-sync-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  margin-top: 4px;
+  border-radius: 50%;
+  background: #168a72;
+  box-shadow: 0 0 0 3px rgba(22, 138, 114, 0.12);
+}
+
+.assignments-sync-dot-warn {
+  background: #c88a2c;
+  box-shadow: 0 0 0 3px rgba(200, 138, 44, 0.14);
+}
+
+.assignments-sync-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--assignments-primary);
+  font: inherit;
+  font-size: 10px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.assignments-sync-button:hover:not(:disabled) {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.assignments-sync-button:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+
+/* ------------------------------------------------------------------ */
+/* Panel chi tiết (sticky bên phải)                                    */
+/* ------------------------------------------------------------------ */
+
+.assignments-detail {
+  position: sticky;
+  top: 16px;
+  align-self: start;
+  max-height: calc(100vh - 150px);
+  padding: 20px 20px 18px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scroll-margin-top: 16px;
+  scrollbar-color: #d2ddd4 transparent;
+  scrollbar-width: thin;
+}
+
+.assignments-detail::-webkit-scrollbar {
+  width: 7px;
+}
+
+.assignments-detail::-webkit-scrollbar-thumb {
+  border: 2px solid #ffffff;
+  border-radius: 999px;
+  background: #d2ddd4;
+}
+
+.assignments-detail-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.assignments-detail-title {
+  margin: 12px 0 7px;
+  color: var(--assignments-ink);
+  font-size: 27px;
+  font-weight: 800;
+  letter-spacing: -0.04em;
+  line-height: 1.18;
+  overflow-wrap: anywhere;
+}
+
+.assignments-detail-course {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px 6px;
+  margin: 0;
+  color: var(--assignments-muted);
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+
+.assignments-course-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #64748b;
+}
+
+.assignments-tone-indigo {
+  background: #6366f1;
+}
+
+.assignments-tone-sky {
+  background: #0ea5e9;
+}
+
+.assignments-tone-teal {
+  background: #0d9488;
+}
+
+.assignments-tone-amber {
+  background: #d97706;
+}
+
+.assignments-tone-violet {
+  background: #8b5cf6;
+}
+
+.assignments-tone-rose {
+  background: #e11d48;
+}
+
+.assignments-detail-course-name {
+  color: #42594f;
+  font-weight: 600;
+}
+
+.assignments-detail-sep {
+  color: #9baaa3;
+}
+
+.assignments-detail-section {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* 3 ô meta: Hạn nộp · Trọng số · Điểm */
+
+.assignments-meta {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 0.76fr) minmax(0, 1.08fr);
+  gap: 8px;
+  margin: 16px 0 0;
+}
+
+.assignments-meta-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  min-height: 78px;
+  padding: 10px 11px 9px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  background: #f7f6f1;
+}
+
+.assignments-meta-card dt {
+  color: #65766d;
+  font-size: 9.5px;
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: 0.005em;
+}
+
+.assignments-meta-card dd {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  margin: 0;
+}
+
+.assignments-meta-value {
+  color: var(--assignments-ink);
+  font-size: 17px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.025em;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+.assignments-meta-hint {
+  color: #65766d;
+  font-size: 9px;
+  font-weight: 500;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.assignments-meta-due {
+  background: #fbefe4;
+}
+
+.assignments-meta-due dt {
+  color: #8b552e;
+}
+
+.assignments-meta-due .assignments-meta-value {
+  color: #693b20;
+}
+
+.assignments-meta-due .assignments-meta-hint {
+  color: #8b552e;
+}
+
+.assignments-meta-due-overdue {
+  border-color: #f2c6b5;
+  background: #fbe2d5;
+}
+
+.assignments-meta-due-overdue dt {
+  color: #9b4128;
+}
+
+.assignments-meta-due-overdue .assignments-meta-value,
+.assignments-meta-due-overdue .assignments-meta-hint {
+  color: #a13b21;
+}
+
+/* Các section trong chi tiết */
+
+.assignments-section {
+  margin-top: 18px;
+}
+
+.assignments-section-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.assignments-section-title {
+  margin: 0;
+  color: var(--assignments-ink);
+  font-size: 15.5px;
+  font-weight: 800;
+  letter-spacing: -0.025em;
+  line-height: 1.3;
+}
+
+.assignments-section-sub {
+  margin: 4px 0 0;
+  color: var(--assignments-muted);
+  font-size: 9.5px;
+  line-height: 1.45;
+}
+
+.assignments-section-count {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: #f0f4ef;
+  color: #5f7469;
+  font-size: 9.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.assignments-description {
+  margin: 8px 0 0;
+  color: #44584f;
+  font-size: 12px;
+  line-height: 1.62;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+
+.assignments-description-empty {
+  color: var(--assignments-muted);
+  font-style: italic;
+}
+
+/* Tệp đính kèm */
+
+.assignments-attachments {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin: 9px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.assignments-attachment {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  padding: 8px 9px;
+  border: 1px solid var(--assignments-line);
+  border-radius: 12px;
+  background: #fdfdfb;
+}
+
+.assignments-attachment-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  background: #eef5ed;
+  color: var(--assignments-primary);
+}
+
+.assignments-attachment-main {
+  display: flex;
+  flex: 1 1 150px;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.assignments-attachment-name {
+  color: var(--assignments-ink);
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.assignments-attachment-meta {
+  color: var(--assignments-muted);
+  font-size: 9px;
+  line-height: 1.4;
+}
+
+.assignments-attachment-open {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  margin-left: auto;
+  padding: 0 10px;
+  border: 1px solid #c8ddca;
+  border-radius: 999px;
+  background: #eef6ec;
+  color: var(--assignments-primary);
+  font: inherit;
+  font-size: 10px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.assignments-attachment-open:hover {
+  border-color: #b3cfb7;
+  background: #e2f0e0;
+  color: var(--assignments-primary-strong);
+}
+
+.assignments-attachment-open:active {
+  transform: translateY(1px);
+}
+
+.assignments-attachment-empty {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 9px;
+  padding: 11px 12px;
+  border: 1px dashed #d5ded5;
+  border-radius: 12px;
+  background: #fcfcfa;
+  color: var(--assignments-muted);
+  font-size: 10.5px;
+  line-height: 1.5;
+}
+
+.assignments-inline-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 8px 2px 0;
+  color: #62756b;
+  font-size: 9.5px;
+  line-height: 1.5;
+}
+
+.assignments-inline-note > svg {
+  flex: none;
+  margin-top: 1px;
+  color: #8a9c92;
+}
+
+/* Checklist riêng trên máy */
+
+.assignments-check-count {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 999px;
+  background: #edf4ea;
+  color: #3e6b58;
+  font-size: 9.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.assignments-progress {
+  position: relative;
+  height: 6px;
+  margin: 10px 0;
+  overflow: hidden;
+  border-radius: 999px;
+  background: #edf0ea;
+}
+
+.assignments-progress-fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #2ca58c, #07594b);
+  transition: width 0.25s ease;
+}
+
+.assignments-checklist {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0 -6px;
+}
+
+.assignments-check-item {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  min-width: 0;
+  padding: 5px 6px;
+  border-radius: 8px;
+  color: #34483f;
+  font-size: 12px;
+  line-height: 1.5;
+  cursor: pointer;
+  transition: background 0.12s ease;
+}
+
+.assignments-check-item:hover {
+  background: #f7faf5;
+}
+
+.assignments-check-item input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  padding: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.assignments-check-box {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  margin-top: 1px;
+  border: 1.5px solid #c5d2ca;
+  border-radius: 5px;
+  background: #ffffff;
+  color: #ffffff;
+  transition: background 0.12s ease, border-color 0.12s ease;
+}
+
+.assignments-check-item:hover .assignments-check-box {
+  border-color: #8fb29f;
+}
+
+.assignments-check-item input:checked + .assignments-check-box {
+  border-color: var(--assignments-primary);
+  background: var(--assignments-primary);
+}
+
+.assignments-check-item input:focus-visible + .assignments-check-box {
+  outline: 2px solid var(--assignments-primary);
+  outline-offset: 2px;
+}
+
+.assignments-check-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  transition: color 0.12s ease;
+}
+
+.assignments-check-item-done .assignments-check-text {
+  color: #788981;
+  text-decoration: line-through;
+  text-decoration-color: rgba(120, 137, 129, 0.65);
+}
+
+.assignments-check-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 5px 12px;
+  min-height: 24px;
+  margin-top: 7px;
+  padding: 0 1px;
+}
+
+.assignments-check-hint {
+  color: #667a70;
+  font-size: 9.5px;
+  line-height: 1.4;
+}
+
+.assignments-check-done {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: #1e6b51;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.4;
+}
+
+.assignments-check-all {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--assignments-primary);
+  font: inherit;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.4;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.assignments-check-all:hover {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.assignments-checklist-empty {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin-top: 10px;
+  padding: 10px 12px;
+  border: 1px dashed #d5ded5;
+  border-radius: 12px;
+  background: #fcfcfa;
+  color: var(--assignments-muted);
+  font-size: 10.5px;
+  line-height: 1.5;
+}
+
+.assignments-checklist-empty p {
+  margin: 0;
+}
+
+/* Hộp hành động UTH */
+
+.assignments-uth {
+  margin-top: 18px;
+  padding: 13px 13px 12px;
+  border: 1px solid #cbe0cb;
+  border-radius: 16px;
+  background: linear-gradient(180deg, #eef6eb 0%, #e8f3e5 100%);
+}
+
+.assignments-uth-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  color: var(--assignments-primary-strong);
+  font-size: 12.5px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  line-height: 1.4;
+}
+
+.assignments-uth-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #168a72;
+}
+
+.assignments-uth-dot-ok,
+.assignments-uth-dot-blue {
+  background: #168a72;
+}
+
+.assignments-uth-dot-warn {
+  background: #c88a2c;
+}
+
+.assignments-uth-dot-bad {
+  background: var(--assignments-coral);
+}
+
+.assignments-uth-dot-neutral {
+  background: #7f9187;
+}
+
+.assignments-uth-hint {
+  margin: 4px 0 10px;
+  color: #45645a;
+  font-size: 10px;
+  line-height: 1.55;
+}
+
+.assignments-uth-actions {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 8px;
+}
+
+.assignments-uth-actions .assignments-btn {
+  min-height: 40px;
+  padding: 0 10px;
+  border-radius: 11px;
+  font-size: 11px;
+}
+
+.assignments-uth-actions .assignments-btn-primary {
+  box-shadow: 0 12px 22px -15px rgba(7, 89, 75, 0.65);
+}
+
+.assignments-uth-actions .assignments-btn-secondary {
+  border-color: #c8d9c8;
+  background: #ffffff;
+}
+
+.assignments-uth-actions .assignments-btn-secondary:hover {
+  border-color: #abc7af;
+  background: #f8fbf7;
+}
+
+.assignments-uth-missing {
+  display: flex;
+  align-items: flex-start;
+  gap: 5px;
+  margin: 8px 1px 0;
+  color: #8a5a2f;
+  font-size: 9.5px;
+  line-height: 1.45;
+}
+
+.assignments-uth-missing > svg {
+  flex: none;
+  margin-top: 1px;
+}
+
+/* ------------------------------------------------------------------ */
+/* Empty state                                                         */
+/* ------------------------------------------------------------------ */
+
+.assignments-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 48px 24px 44px;
+  border: 1px solid var(--assignments-line);
+  border-radius: 20px;
+  background:
+    radial-gradient(560px 280px at 50% -12%, rgba(221, 240, 175, 0.34), transparent 70%),
+    var(--assignments-surface);
+  box-shadow: 0 26px 46px -40px rgba(18, 61, 50, 0.48);
+  text-align: center;
+}
+
+.assignments-empty-filter {
+  padding: 40px 22px 38px;
+}
+
+.assignments-empty-icon {
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  margin-bottom: 15px;
+  border: 1px solid #d3e4d4;
+  border-radius: 20px;
+  background: #edf5eb;
+  color: var(--assignments-primary);
+  box-shadow: 0 14px 24px -22px rgba(7, 89, 75, 0.5);
+}
+
+.assignments-empty h2 {
+  margin: 0;
+  color: var(--assignments-ink);
+  font-size: 22px;
+  font-weight: 800;
+  letter-spacing: -0.035em;
+  line-height: 1.25;
+}
+
+.assignments-empty-copy {
+  max-width: 520px;
+  margin: 8px 0 0;
+  color: var(--assignments-muted);
+  font-size: 12px;
+  line-height: 1.65;
+}
+
+.assignments-empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 10px 16px;
+  margin-top: 18px;
+}
+
+.assignments-empty-actions .assignments-btn {
+  min-height: 42px;
+  padding: 0 17px;
+  font-size: 11.5px;
+}
+
+.assignments-empty-foot {
+  display: inline-flex;
+  align-items: flex-start;
+  gap: 6px;
+  max-width: 480px;
+  margin: 18px 0 0;
+  color: #667a70;
+  font-size: 9.5px;
+  line-height: 1.55;
+  text-align: left;
+}
+
+.assignments-empty-foot > svg {
+  flex: none;
+  margin-top: 1px;
+  color: #6f8a7c;
+}
+
+/* ------------------------------------------------------------------ */
+/* Chuyển động                                                         */
+/* ------------------------------------------------------------------ */
+
+@keyframes assignments-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.assignments-spin {
+  animation: assignments-spin 0.9s linear infinite;
+}
+
+/* ------------------------------------------------------------------ */
+/* Responsive                                                          */
+/* ------------------------------------------------------------------ */
+
+/* Ở 1440px filter bar vừa một dòng; dưới ngưỡng này tab xuống dòng và căn trái. */
+@media (max-width: 1400px) {
+  .assignments-tabs {
+    margin-left: 0;
+  }
+}
+
+/* Hai cột hẹp (1101–1320px): thu chữ ô meta để "Chưa có điểm" / ngày giờ không bị gãy dòng. */
+@media (min-width: 1101px) and (max-width: 1320px) {
+  .assignments-meta {
+    grid-template-columns: minmax(0, 1.22fr) minmax(0, 0.68fr) minmax(0, 1.12fr);
+  }
+
+  .assignments-meta-card {
+    padding: 9px 9px 8px;
+  }
+
+  .assignments-meta-value {
+    font-size: 15.5px;
+  }
+}
+
+@media (max-width: 1100px) {
+  .assignments-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .assignments-detail {
+    position: static;
+    max-height: none;
+    overflow: visible;
+    scroll-margin-top: 12px;
+  }
+
+  .assignments-detail::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+@media (max-width: 900px) {
+  .assignments-title {
+    font-size: 29px;
+  }
+}
+
+@media (max-width: 700px) {
+  .page.assignments-page {
+    padding: 16px 14px 30px;
+  }
+
+  .assignments-header {
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 10px;
+    margin-bottom: 16px;
+  }
+
+  .assignments-header-copy {
+    flex: 1 1 210px;
+  }
+
+  .assignments-title {
+    font-size: 26px;
+  }
+
+  .assignments-subtitle {
+    margin-top: 7px;
+    font-size: 11.5px;
+  }
+
+  .assignments-calendar-link {
+    min-height: 34px;
+    padding: 0 11px;
+    border-radius: 10px;
+    font-size: 10.5px;
+  }
+
+  .assignments-filters {
+    gap: 8px;
+    margin-bottom: 12px;
+    padding: 10px;
+    border-radius: 14px;
+  }
+
+  .assignments-search {
+    flex: 1 1 100%;
+    max-width: none;
+    height: 38px;
+  }
+
+  .assignments-select-wrap {
+    flex: 1 1 calc(50% - 4px);
+    min-width: 0;
+  }
+
+  .assignments-tabs {
+    flex-wrap: wrap;
+    width: 100%;
+    margin: 2px 0 0;
+    padding: 0;
+  }
+
+  .assignments-tab {
+    flex: 0 0 auto;
+    height: 34px;
+  }
+
+  .assignments-layout {
+    gap: 12px;
+  }
+
+  .assignments-list-panel {
+    padding: 14px 12px 12px;
+    border-radius: 17px;
+  }
+
+  .assignments-detail {
+    padding: 16px 14px 14px;
+    border-radius: 17px;
+  }
+
+  .assignments-list-title {
+    font-size: 17px;
+  }
+
+  .assignments-list-sub {
+    font-size: 10px;
+  }
+
+  .assignments-list {
+    gap: 7px;
+    margin-top: 12px;
+  }
+
+  .assignments-row {
+    gap: 9px;
+    padding: 9px;
+    border-radius: 12px;
+  }
+
+  .assignments-row-icon {
+    width: 32px;
+    height: 32px;
+    border-radius: 9px;
+  }
+
+  .assignments-row-title {
+    font-size: 12px;
+  }
+
+  .assignments-row-meta {
+    font-size: 9.5px;
+  }
+
+  .assignments-status {
+    font-size: 9px;
+    padding: 4px 8px;
+  }
+
+  .assignments-status-lg {
+    padding: 6px 11px;
+    font-size: 10px;
+  }
+
+  .assignments-detail-title {
+    margin-top: 10px;
+    font-size: 23px;
+  }
+
+  .assignments-meta {
+    gap: 6px;
+    margin-top: 14px;
+  }
+
+  .assignments-meta-card {
+    min-height: 70px;
+    padding: 9px 9px 8px;
+  }
+
+  .assignments-meta-value {
+    font-size: 15px;
+  }
+
+  .assignments-section {
+    margin-top: 16px;
+  }
+
+  .assignments-section-title {
+    font-size: 14.5px;
+  }
+
+  .assignments-description {
+    font-size: 11.5px;
+  }
+
+  .assignments-uth {
+    margin-top: 16px;
+    padding: 11px 10px 10px;
+    border-radius: 14px;
+  }
+
+  .assignments-empty {
+    padding: 36px 16px 32px;
+    border-radius: 17px;
+  }
+
+  .assignments-empty-filter {
+    padding: 34px 16px 32px;
+  }
+
+  .assignments-empty h2 {
+    font-size: 20px;
+  }
+
+  .assignments-empty-copy {
+    font-size: 11.5px;
+  }
+
+  .assignments-empty-foot {
+    text-align: left;
+  }
+}
+
+@media (max-width: 540px) {
+  .assignments-row {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+  }
+
+  .assignments-row-chevron {
+    display: none;
+  }
+
+  .assignments-meta {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .assignments-meta-due {
+    grid-column: 1 / -1;
+    min-height: 0;
+  }
+
+  .assignments-meta-card {
+    min-height: 66px;
+  }
+
+  .assignments-uth-actions {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .assignments-check-count {
+    height: 22px;
+    padding: 0 8px;
+  }
+
+  .assignments-attachment-open {
+    height: 28px;
+  }
+
+  .assignments-empty-actions {
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .assignments-empty-foot {
+    align-self: center;
+  }
+}
+
+@media (max-width: 380px) {
+  .assignments-title {
+    font-size: 24px;
+  }
+
+  .assignments-row {
+    gap: 8px;
+    padding: 8px;
+  }
+
+  .assignments-row-icon {
+    width: 29px;
+    height: 29px;
+  }
+
+  .assignments-row-title {
+    font-size: 11.5px;
+  }
+
+  .assignments-status {
+    padding: 4px 7px;
+    font-size: 8.5px;
+  }
+
+  .assignments-detail {
+    padding: 14px 12px 12px;
+  }
+
+  .assignments-detail-title {
+    font-size: 21px;
+  }
+
+  .assignments-meta-value {
+    font-size: 14px;
+  }
+
+  .assignments-uth-title {
+    font-size: 11.5px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .assignments-page *,
+  .assignments-page *::before,
+  .assignments-page *::after {
+    scroll-behavior: auto !important;
+    transition-duration: 0.001ms !important;
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+  }
+
+  .assignments-spin {
+    animation: none;
+  }
+}

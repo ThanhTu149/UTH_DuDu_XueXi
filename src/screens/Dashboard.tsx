@@ -40,6 +40,13 @@ import {
   startOfWeek,
 } from '../lib/date';
 import {
+  formatFileSize,
+  getContinueMaterials,
+  getCourseShortName,
+  getLibraryCounts,
+  getMaterialTypeMeta,
+} from '../lib/learning';
+import {
   CourseGlyph,
   DemoBadge,
   PriorityBadge,
@@ -138,6 +145,8 @@ export function Dashboard({
   const syncInfo = snapshot.source === 'uth' ? snapshot.sync : undefined;
   const partial = snapshot.source === 'uth' && syncInfo?.partial === true;
   const syncChanges = snapshot.source === 'uth' ? syncInfo?.changes ?? [] : [];
+  const continueMaterials = getContinueMaterials(snapshot, 3);
+  const libraryCounts = getLibraryCounts(snapshot);
   const nextMessage = nextAction
     ? `DuDu nhắc bạn ${nextAction.kind === 'low-score' ? 'ôn lại' : 'xử lý'} ${nextAction.title}${nextAction.courseName ? ` · ${nextAction.courseName}` : ''}.`
     : 'Hôm nay chưa có việc gì gấp — thở nhẹ rồi chọn việc tiếp theo nhé.';
@@ -232,6 +241,42 @@ export function Dashboard({
           {syncChanges.length > 4 && (
             <p className="whats-new-more">…và {syncChanges.length - 4} thay đổi khác.</p>
           )}
+        </section>
+      )}
+
+      {continueMaterials.length > 0 && (
+        <section className="continue-panel panel" aria-label="Tiếp tục học">
+          <div className="section-head">
+            <div>
+              <h2 className="section-title">Tiếp tục học</h2>
+              <p className="section-sub">
+                {libraryCounts.unread} học liệu chưa đọc · {libraryCounts.assignments} bài tập · {libraryCounts.quizzes} quiz
+              </p>
+            </div>
+            <a className="section-link" href="#/materials">
+              Mở thư viện <ArrowRight size={14} />
+            </a>
+          </div>
+          <div className="continue-grid">
+            {continueMaterials.map((material) => {
+              const type = getMaterialTypeMeta(material);
+              return (
+                <a key={material.id} className="continue-item" href={`#/materials/${material.courseId}`}>
+                  <span className={`continue-material-icon tint-${type.tone}`}>
+                    <GraduationCap size={17} />
+                  </span>
+                  <span className="continue-copy">
+                    <strong>{material.name}</strong>
+                    <small>
+                      {getCourseShortName(snapshot, material.courseId)} · {type.label}
+                      {material.sizeBytes ? ` · ${formatFileSize(material.sizeBytes)}` : ''}
+                    </small>
+                  </span>
+                  <ArrowRight size={14} />
+                </a>
+              );
+            })}
+          </div>
         </section>
       )}
 

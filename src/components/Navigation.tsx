@@ -1,16 +1,22 @@
-import type { ComponentType, SVGProps } from 'react';
+import { Fragment, type ComponentType, type SVGProps } from 'react';
 import {
   BarChart3,
+  BookOpenCheck,
   BookOpen,
   CalendarDays,
   ChevronRight,
+  ClipboardList,
+  Inbox,
   LayoutDashboard,
+  LibraryBig,
+  NotebookPen,
   RefreshCw,
   Search,
   Settings,
   Target,
   Bell,
   MoonStar,
+  Timer,
 } from 'lucide-react';
 import type { Snapshot } from '../types';
 import type { Route, AppView } from '../lib/routes';
@@ -28,17 +34,28 @@ interface NavItem {
 }
 
 export const NAV_ITEMS: NavItem[] = [
-  { view: 'overview', label: 'Tổng quan', shortLabel: 'Tổng quan', icon: LayoutDashboard, href: '#/overview' },
-  { view: 'tonight', label: 'Tối nay học gì', shortLabel: 'Tối nay', icon: MoonStar, href: '#/tonight' },
-  { view: 'courses', label: 'Môn học', shortLabel: 'Môn', icon: BookOpen, href: '#/courses' },
-  { view: 'grades', label: 'Điểm số', shortLabel: 'Điểm', icon: BarChart3, href: '#/grades' },
+  { view: 'overview', label: 'Bàn học hôm nay', shortLabel: 'Bàn học', icon: LayoutDashboard, href: '#/overview' },
+  { view: 'materials', label: 'Học liệu', shortLabel: 'Học liệu', icon: LibraryBig, href: '#/materials' },
+  { view: 'assignments', label: 'Bài tập', shortLabel: 'Bài tập', icon: ClipboardList, href: '#/assignments' },
+  { view: 'review', label: 'Ôn tập & Quiz', shortLabel: 'Ôn tập', icon: BookOpenCheck, href: '#/review' },
+  { view: 'notes', label: 'Ghi chú', shortLabel: 'Ghi chú', icon: NotebookPen, href: '#/notes' },
+  { view: 'focus', label: 'Tập trung', shortLabel: 'Tập trung', icon: Timer, href: '#/focus' },
+  { view: 'inbox', label: 'Thông báo & Diễn đàn', shortLabel: 'Thông báo', icon: Inbox, href: '#/inbox' },
   { view: 'calendar', label: 'Lịch & deadline', shortLabel: 'Lịch', icon: CalendarDays, href: '#/calendar' },
-  { view: 'planner', label: 'Mục tiêu GPA', shortLabel: 'Mục tiêu', icon: Target, href: '#/planner' },
+  { view: 'grades', label: 'Điểm số', shortLabel: 'Điểm', icon: BarChart3, href: '#/grades' },
+  { view: 'sync', label: 'Trung tâm đồng bộ', shortLabel: 'Đồng bộ', icon: RefreshCw, href: '#/sync' },
 ];
 
 export const VIEW_TITLE: Record<AppView, string> = {
-  overview: 'Tổng quan',
+  overview: 'Bàn học hôm nay',
   tonight: 'Tối nay học gì',
+  materials: 'Học liệu',
+  assignments: 'Bài tập',
+  review: 'Ôn tập & Quiz',
+  notes: 'Ghi chú',
+  focus: 'Tập trung',
+  inbox: 'Thông báo & Diễn đàn',
+  sync: 'Trung tâm đồng bộ',
   courses: 'Môn học',
   course: 'Môn học',
   grades: 'Điểm số',
@@ -50,6 +67,13 @@ export const VIEW_TITLE: Record<AppView, string> = {
 export const VIEW_ICON: Record<AppView, IconType> = {
   overview: LayoutDashboard,
   tonight: MoonStar,
+  materials: LibraryBig,
+  assignments: ClipboardList,
+  review: BookOpenCheck,
+  notes: NotebookPen,
+  focus: Timer,
+  inbox: Inbox,
+  sync: RefreshCw,
   courses: BookOpen,
   course: BookOpen,
   grades: BarChart3,
@@ -94,18 +118,20 @@ export function Sidebar({
         {NAV_ITEMS.map((item) => {
           const Icon = item.icon;
           return (
-            <a
-              key={item.view}
-              href={item.href}
-              className={cx('nav-item', isActive(item, route) && 'nav-item-active')}
-              aria-current={isActive(item, route) ? 'page' : undefined}
-            >
-              <Icon size={18} strokeWidth={2} />
-              <span>{item.label}</span>
-              {item.view === 'grades' && lowCount > 0 && (
-                <span className="nav-dot" aria-label={`${lowCount} đầu điểm dưới ngưỡng`} />
-              )}
-            </a>
+            <Fragment key={item.view}>
+              <a
+                href={item.href}
+                className={cx('nav-item', isActive(item, route) && 'nav-item-active')}
+                aria-current={isActive(item, route) ? 'page' : undefined}
+              >
+                <Icon size={18} strokeWidth={2} />
+                <span>{item.label}</span>
+                {item.view === 'grades' && lowCount > 0 && (
+                  <span className="nav-dot" aria-label={`${lowCount} đầu điểm dưới ngưỡng`} />
+                )}
+              </a>
+              {item.view === 'inbox' && <div className="nav-divider" />}
+            </Fragment>
           );
         })}
         <div className="nav-divider" />
@@ -182,7 +208,7 @@ export function Topbar({
       <div className="topbar-actions">
         <button className="topbar-search" type="button" onClick={onOpenSearch}>
           <Search size={17} />
-          <span>Tìm môn, bài kiểm tra…</span>
+          <span>Tìm môn, học liệu, ghi chú…</span>
           <kbd>Ctrl K</kbd>
         </button>
         <button className="btn btn-primary topbar-sync" type="button" onClick={onSync} disabled={syncing}>
@@ -205,9 +231,14 @@ export function Topbar({
 }
 
 export function MobileNav({ route }: { route: Route }) {
-  const item = NAV_ITEMS.find((n) => isActive(n, route)) ?? NAV_ITEMS[0];
-  const activeView = item.view;
-  const mobileItems = NAV_ITEMS.filter((n) => n.view !== 'tonight');
+  const mobileItems: NavItem[] = [
+    { view: 'overview', label: 'Bàn học', shortLabel: 'Bàn học', icon: LayoutDashboard, href: '#/overview' },
+    { view: 'materials', label: 'Học liệu', shortLabel: 'Học liệu', icon: LibraryBig, href: '#/materials' },
+    { view: 'review', label: 'Ôn tập', shortLabel: 'Ôn tập', icon: BookOpenCheck, href: '#/review' },
+    { view: 'calendar', label: 'Lịch', shortLabel: 'Lịch', icon: CalendarDays, href: '#/calendar' },
+    { view: 'grades', label: 'Điểm', shortLabel: 'Điểm', icon: BarChart3, href: '#/grades' },
+  ];
+  const activeView = route.view === 'course' ? 'materials' : route.view;
   return (
     <nav className="mobile-nav" aria-label="Điều hướng di động">
       {mobileItems.map((n) => {

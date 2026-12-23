@@ -2,11 +2,14 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
+  BookOpenCheck,
   BookOpen,
   CalendarDays,
   CheckCircle2,
   ChevronRight,
+  ClipboardList,
   Clock3,
+  LibraryBig,
 } from 'lucide-react';
 import type { Assessment, Snapshot } from '../types';
 import {
@@ -179,6 +182,8 @@ export function CourseDetail({
     { label: 'Trọng số đã có', value: String(Math.round(st.gradedWeight)), unit: '%', hint: `${st.gradedCount} đầu điểm đã chấm` },
     { label: 'Còn lại có thể cải thiện', value: String(Math.round(st.remainingWeight)), unit: '%', hint: `${remainingItems.length} đầu điểm sắp tới` },
   ];
+  const courseMaterialCount = (snapshot.library?.materials ?? []).filter((item) => item.courseId === course.id).length;
+  const courseAssignmentCount = (snapshot.library?.assignments ?? []).filter((item) => item.courseId === course.id).length;
 
   return (
     <div className="page course-detail-page">
@@ -218,6 +223,23 @@ export function CourseDetail({
           </Ring>
         </div>
       </section>
+
+      <nav className="course-v3-links" aria-label="Học liệu và bài tập của môn">
+        <a href={`#/materials/${course.id}`}>
+          <LibraryBig size={16} />
+          <span>Học liệu môn</span>
+          <strong>{courseMaterialCount}</strong>
+        </a>
+        <a href={`#/assignments/${course.id}`}>
+          <ClipboardList size={16} />
+          <span>Bài tập & hạn nộp</span>
+          <strong>{courseAssignmentCount}</strong>
+        </a>
+        <a href="#/review">
+          <BookOpenCheck size={16} />
+          <span>Ôn tập & Quiz</span>
+        </a>
+      </nav>
 
       <section className="course-summary-grid" aria-label="Tóm tắt môn học">
         <ScoreSummary

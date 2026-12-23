@@ -52,7 +52,7 @@ function readSesskey(html: string): string {
   return match?.[1] ?? '';
 }
 
-interface FetchedPage {
+export interface FetchedPage {
   text: string;
   finalUrl: string;
   status: number;
@@ -538,3 +538,4 @@ export async function syncUth(): Promise<DesktopSyncResult> {
 
 // Tránh tree-shaking cảnh báo unused helper (cleanText dùng gián tiếp qua parser).
 export { cleanText };
+export { uthFetch, fetchPage, isLoginPage, readSesskey, moodleAjax, resolveCourseLinks, stringifyError, parseDoc };

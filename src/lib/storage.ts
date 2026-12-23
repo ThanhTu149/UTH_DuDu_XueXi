@@ -185,6 +185,72 @@ export function isSnapshot(value: unknown): value is Snapshot {
   }
   if (value.sync !== undefined && !isSyncState(value.sync)) return false;
   if (value.attention !== undefined && !isAttentionDismissals(value.attention)) return false;
+  if (value.notes !== undefined) {
+    if (
+      !Array.isArray(value.notes) ||
+      !value.notes.every(
+        (note) =>
+          isRecord(note) &&
+          typeof note.id === 'string' &&
+          typeof note.title === 'string' &&
+          typeof note.body === 'string' &&
+          isDateString(note.createdAt) &&
+          isDateString(note.updatedAt),
+      )
+    ) {
+      return false;
+    }
+  }
+  if (value.libraryMarks !== undefined) {
+    if (
+      !isRecord(value.libraryMarks) ||
+      !isDismissalMap(value.libraryMarks.read) ||
+      !isDismissalMap(value.libraryMarks.bookmarks) ||
+      !isDismissalMap(value.libraryMarks.inboxRead)
+    ) {
+      return false;
+    }
+  }
+  if (value.focusSessions !== undefined) {
+    if (
+      !Array.isArray(value.focusSessions) ||
+      !value.focusSessions.every(
+        (session) =>
+          isRecord(session) &&
+          typeof session.id === 'string' &&
+          typeof session.label === 'string' &&
+          isNumber(session.minutes) &&
+          session.minutes > 0 &&
+          isDateString(session.startedAt) &&
+          isDateString(session.endedAt),
+      )
+    ) {
+      return false;
+    }
+  }
+  if (value.library !== undefined) {
+    if (
+      !isRecord(value.library) ||
+      !isDateString(value.library.syncedAt) ||
+      !Array.isArray(value.library.materials) ||
+      !Array.isArray(value.library.assignments) ||
+      !Array.isArray(value.library.quizzes) ||
+      !Array.isArray(value.library.inbox) ||
+      !isRecord(value.library.sync) ||
+      !Array.isArray(value.library.sync.errors)
+    ) {
+      return false;
+    }
+    const allIds = [
+      ...value.library.materials,
+      ...value.library.assignments,
+      ...value.library.quizzes,
+      ...value.library.inbox,
+    ];
+    if (!allIds.every((item) => isRecord(item) && typeof item.id === 'string' && typeof item.courseId === 'string')) {
+      return false;
+    }
+  }
   return true;
 }
 
@@ -348,6 +414,10 @@ export function mergeUthPayload(previous: Snapshot, payload: UthSyncPayload): Sn
     tasks: [...manualTasks, ...mergedIncoming],
     // Nhật ký học của bản demo là minh hoạ; khi có dữ liệu thật thì đừng trộn vào.
     studyLog: wasDemo ? [] : previous.studyLog,
+    // Kho học liệu/ghi chú của demo không trộn với dữ liệu UTH thật.
+    ...(wasDemo
+      ? { library: undefined, notes: undefined, libraryMarks: undefined, focusSessions: undefined }
+      : {}),
     warnings: payload.warnings ?? [],
     ...(sync ? { sync } : {}),
   };
