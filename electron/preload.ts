@@ -4,7 +4,7 @@ import type { LearningSyncProgress, LearningSyncResult } from '../src/types';
 const api = {
   isElectron: true as const,
   platform: process.platform,
-  appVersion: '0.3.0',
+  appVersion: '0.3.1',
   island: {
     setExpanded: (expanded: boolean, height?: number): Promise<void> =>
       ipcRenderer.invoke('dudu:island:set-expanded', expanded, height).then(() => undefined),

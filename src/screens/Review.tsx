@@ -866,7 +866,8 @@ export function Review({
             </div>
           )}
 
-          {snapshot.library?.sync?.partial && (
+  {snapshot.library?.sync?.partial &&
+    (snapshot.library.sync.sources?.quizzes === false || (snapshot.library.sync.failedCourseIds?.length ?? 0) > 0) && (
             <div className="review-sync-warning" role="status">
               <AlertTriangle size={15} aria-hidden="true" />
               <span>Lần đồng bộ gần nhất chưa đầy đủ — danh sách quiz có thể còn thiếu.</span>

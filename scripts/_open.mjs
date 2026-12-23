@@ -1,0 +1,2 @@
+import { chromium } from 'playwright-core';
+const b=await chromium.connectOverCDP('http://127.0.0.1:9333'); const c=b.contexts()[0]; const isl=c.pages().find(p=>p.url().includes('island.html'))??c.pages()[0]; await isl.evaluate(()=>window.dudu.island.openDashboard('#/sync')); await new Promise(r=>setTimeout(r,1600)); const p=c.pages().find(x=>x.url().includes('/index.html')); console.log('open', p?.url(), await p?.title()); await b.close();

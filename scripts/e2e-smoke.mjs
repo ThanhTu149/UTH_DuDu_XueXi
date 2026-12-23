@@ -103,6 +103,18 @@ try {
   ok((await page.locator('.grade-low-card').count()) === 2, 'Cần cải thiện có 2 đầu điểm');
   await page.locator('.filter-tab', { hasText: 'Dưới 8.0' }).click();
   ok((await page.locator('.grade-record').count()) === 2, 'lọc dưới 8.0 còn 2 đầu điểm');
+  await page.locator('.filter-tab', { hasText: 'Tất cả' }).click();
+  await page.waitForTimeout(250);
+  const allGradeCount = await page.locator('.grade-record').count();
+  const gradeCourseSelect = page.getByLabel('Lọc đầu điểm theo môn');
+  await gradeCourseSelect.selectOption('ktct');
+  await page.waitForTimeout(300);
+  const ktctGradeCount = await page.locator('.grade-record').count();
+  ok(ktctGradeCount > 0 && ktctGradeCount < allGradeCount, 'lọc đầu điểm theo môn thu gọn danh sách');
+  ok((await page.locator('.grade-records').innerText()).includes('Kinh tế chính trị'), 'chỉ hiện đầu điểm của môn đã chọn');
+  await gradeCourseSelect.selectOption('all');
+  await page.waitForTimeout(300);
+  ok((await page.locator('.grade-record').count()) === allGradeCount, 'bỏ lọc môn trả lại toàn bộ đầu điểm');
 
   console.log('05 · Lịch & thêm deadline');
   await go('#/calendar');

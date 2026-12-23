@@ -762,7 +762,30 @@ async function runDownloadTasks(
       const task = tasks[index];
       try {
         const relativePosix = task.relativePath.replace(/\\/g, '/');
-        const existingPath = resolveLearningFile(relativePosix);
+        let existingPath = resolveLearningFile(relativePosix);
+        let existingRel = relativePosix;
+        // Resource không có tên tệp trong danh sách → lần clone trước đã lưu bằng tên thật
+        // (có đuôi .pdf/.pptx). Quét thư mục của học liệu để tái sử dụng thay vì tải lại.
+        if (task.dynamicName && (!existingPath || !fs.existsSync(existingPath))) {
+          const dirPath = resolveLearningFile(path.dirname(relativePosix).replace(/\\/g, '/'));
+          try {
+            if (dirPath && fs.existsSync(dirPath)) {
+              const candidates = fs.readdirSync(dirPath, { withFileTypes: true }).filter((entry) => entry.isFile());
+              const picked = candidates.find((entry) => {
+                const stat = fs.statSync(path.join(dirPath, entry.name));
+                const sizeOk =
+                  task.expectedBytes == null || task.expectedBytes <= 0 || stat.size === task.expectedBytes;
+                return stat.size > 0 && sizeOk;
+              }) ?? candidates[0];
+              if (picked) {
+                existingPath = path.join(dirPath, picked.name);
+                existingRel = path.join(path.dirname(relativePosix), picked.name).replace(/\\/g, '/');
+              }
+            }
+          } catch {
+            /* bỏ qua, sẽ tải lại */
+          }
+        }
         const existingStat = existingPath && fs.existsSync(existingPath) ? fs.statSync(existingPath) : null;
         const reusable =
           existingStat?.isFile() &&
@@ -777,7 +800,11 @@ async function runDownloadTasks(
             totalBudgetUsed += existingStat.size;
             bytes += existingStat.size;
             downloaded += 1;
-            task.apply(relativePosix, existingStat.size);
+            task.apply(
+              existingRel,
+              existingStat.size,
+              task.dynamicName && existingPath ? { fileName: path.basename(existingPath) } : undefined,
+            );
           }
         } else if (task.expectedBytes != null && task.expectedBytes > MAX_FILE_BYTES) {
           skipped.push(task.name);
@@ -1166,6 +1193,101 @@ async function scrapeAssignments(
   return { ok, items };
 }
 
+interface QuizViewInfo {
+  attemptsAllowed?: number;
+  attemptsUsed: number;
+  bestGrade?: number;
+  maxGrade?: number;
+  timeLimitMinutes?: number;
+  openAt?: string;
+  closeAt?: string;
+  description?: string;
+}
+
+function parseQuizTimeLimitMinutes(infoText: string): number | undefined {
+  const match = infoText.match(
+    /(?:Thời gian làm bài|Time limit|Time allowed)\s*:?\s*(?:(\d+)\s*(?:giờ|hours?|hrs?)\s*)?(?:(\d+)\s*(?:phút|mins?|minutes?))?/i,
+  );
+  if (!match) return undefined;
+  const hours = Number(match[1] || 0);
+  const minutes = Number(match[2] || 0);
+  const total = (Number.isFinite(hours) ? hours * 60 : 0) + (Number.isFinite(minutes) ? minutes : 0);
+  return total > 0 ? total : undefined;
+}
+
+/** Đọc trang /mod/quiz/view.php: attempts allowed, thời lượng, mở/đóng, bảng lượt làm + điểm cao nhất. */
+function parseQuizViewInfo(doc: any): QuizViewInfo {
+  const infoText = String(doc.querySelector('.quizinfo')?.textContent ?? doc.querySelector('#region-main')?.textContent ?? '');
+  const attemptsMatch =
+    infoText.match(/Attempts allowed\s*:\s*(\d+)/i) ??
+    infoText.match(/(?:Số lần làm bài|Số lần thử)[^0-9]*(\d+)/i);
+  const attemptsAllowed = attemptsMatch ? Number(attemptsMatch[1]) : undefined;
+  const timeLimitMinutes = parseQuizTimeLimitMinutes(infoText);
+
+  const result: QuizViewInfo = {
+    attemptsAllowed: Number.isFinite(attemptsAllowed) ? attemptsAllowed : undefined,
+    attemptsUsed: 0,
+    timeLimitMinutes,
+    description: truncate(htmlToText(doc.querySelector('.activity-description')?.innerHTML ?? ''), MAX_TEXT) || undefined,
+  };
+
+  const dates = doc.querySelector('.activity-dates, [data-region="activity-dates"]');
+  for (const row of [...(dates?.querySelectorAll('div') ?? [])].filter((el) => el.querySelector('strong'))) {
+    const strong = row.querySelector('strong');
+    const label = cleanText(String(strong?.textContent ?? ''));
+    const value = cleanText(String(row.textContent ?? '').replace(String(strong?.textContent ?? ''), '')).replace(/^[:\s-]+/, '');
+    if (!value) continue;
+    if (/mở|open|start/i.test(label)) result.openAt = parseEnglishDateTime(value);
+    else if (/đóng|close|due|kết thúc|hết hạn/i.test(label)) result.closeAt = parseEnglishDateTime(value);
+  }
+
+  const table =
+    doc.querySelector('table.quizattemptsummary') ??
+    [...doc.querySelectorAll('table.generaltable')].find((t) =>
+      /attempt|Làm lại|lần làm/i.test(`${String(t.className ?? '')} ${String(t.textContent ?? '').slice(0, 220)}`),
+    );
+  if (table) {
+    const headers = [...table.querySelectorAll('thead th')].map((th) => cleanText(String(th.textContent ?? '')));
+    let gradeCol = -1;
+    let maxGrade: number | undefined;
+    headers.forEach((header, index) => {
+      if (/(?:Điểm|Grade|Marks?)\s*\/\s*[\d.,]+/i.test(header)) {
+        gradeCol = index;
+        const denom = header.match(/\/\s*([\d.,]+)/)?.[1];
+        const parsed = denom ? Number(denom.replace(',', '.')) : NaN;
+        if (Number.isFinite(parsed) && parsed > 0) maxGrade = parsed;
+      }
+    });
+    if (maxGrade != null) result.maxGrade = maxGrade;
+    const stateCol = headers.findIndex((header) => /trạng thái|state/i.test(header));
+    for (const row of table.querySelectorAll('tbody tr')) {
+      const cells = [...row.querySelectorAll('td,th')];
+      if (cells.length < 2) continue;
+      const state = cleanText(String(cells[stateCol >= 0 ? stateCol : 0]?.textContent ?? ''));
+      const gradeText = gradeCol >= 0 ? cleanText(String(cells[gradeCol]?.textContent ?? '')) : '';
+      const parsedGrade = gradeText ? Number(gradeText.replace(',', '.')) : NaN;
+      const grade = Number.isFinite(parsedGrade) ? parsedGrade : null;
+      const inProgress = /đang làm|in progress|inprogress|chưa hoàn|not finished/i.test(state);
+      if (!inProgress) {
+        result.attemptsUsed += 1;
+        if (grade != null) result.bestGrade = result.bestGrade == null ? grade : Math.max(result.bestGrade, grade);
+      }
+    }
+  }
+  if (result.bestGrade == null) {
+    const highestText = String(doc.querySelector('.box.generalbox')?.textContent ?? '');
+    const highest = highestText.match(/(?:Lần cao nhất|Highest grade)\s*[:\s]*([\d.,]+)\s*\/\s*([\d.,]+)/i);
+    if (highest) {
+      const best = Number(highest[1].replace(',', '.'));
+      const max = Number(highest[2].replace(',', '.'));
+      if (Number.isFinite(best)) result.bestGrade = best;
+      if (Number.isFinite(max)) result.maxGrade = max;
+    }
+  }
+  if (result.bestGrade != null && result.maxGrade == null) result.maxGrade = 10;
+  return result;
+}
+
 async function scrapeQuizzes(
   course: { id: string; fullname: string },
   cmInfoByCmid: Map<string, { cm: any; section: any }>,
@@ -1178,34 +1300,46 @@ async function scrapeQuizzes(
     const table = doc.querySelector('#region-main table.generaltable') ?? doc.querySelector('table.generaltable');
     if (!table) return { ok: true, items };
     const rows = [...table.querySelectorAll('tbody tr')].filter((row) => row.querySelector('td.cell'));
-    rows.forEach((row, index) => {
+    for (let index = 0; index < rows.length; index += 1) {
+      const row = rows[index];
       const anchor = [...row.querySelectorAll('a[href]')].find((a) => {
         const href = a.getAttribute('href') || '';
         return /\/mod\/quiz\/view\.php|\bview\.php\?id=/.test(href);
       });
-      if (!anchor) return;
-      const href = resolveHref(
-        anchor.getAttribute('href') || '',
-        `${UTH_ORIGIN}/mod/quiz/view.php`,
-      );
+      if (!anchor) continue;
+      const href = resolveHref(anchor.getAttribute('href') || '', `${UTH_ORIGIN}/mod/quiz/view.php`);
       const cmid = new URL(href, UTH_ORIGIN).searchParams.get('id') || '';
       const info = cmInfoByCmid.get(cmid);
       const name = cleanText(String(anchor.textContent ?? '')) || textOfCell(row, 1) || 'Quiz';
       const topic = textOfCell(row, 0);
       const closeText = textOfCell(row, 2);
       const gradeInfo = parseGradeText(textOfCell(row, 3));
+      const url = info?.cm?.url ? absoluteUrl(String(info.cm.url)) : href;
+      let view: QuizViewInfo = { attemptsUsed: 0 };
+      try {
+        const page = await fetchHtmlDocument(url);
+        view = parseQuizViewInfo(page.doc);
+      } catch (error) {
+        if (error instanceof HtmlNeedLoginError) throw error;
+        ok = false;
+        warnings.push(`Quiz "${name}": không đọc được lượt làm/điểm (${stringifyError(error)}).`);
+      }
       items.push({
         id: `${course.id}-quiz-${cmid || index + 1}`,
         courseId: course.id,
         name,
-        closeAt: parseEnglishDateTime(closeText),
-        attemptsUsed: 0,
-        bestGrade: gradeInfo.best,
-        maxGrade: gradeInfo.max,
-        url: info?.cm?.url ? absoluteUrl(String(info.cm.url)) : href,
+        description: view.description,
+        openAt: view.openAt,
+        closeAt: view.closeAt ?? parseEnglishDateTime(closeText),
+        timeLimitMinutes: view.timeLimitMinutes,
+        attemptsAllowed: view.attemptsAllowed,
+        attemptsUsed: view.attemptsUsed,
+        bestGrade: view.bestGrade ?? gradeInfo.best,
+        maxGrade: view.maxGrade ?? gradeInfo.max ?? 10,
+        url,
         sectionName: cleanText(topic) || (info?.section?.title ? cleanText(String(info.section.title)) : undefined),
       });
-    });
+    }
   } catch (error) {
     if (error instanceof HtmlNeedLoginError) throw error;
     ok = false;

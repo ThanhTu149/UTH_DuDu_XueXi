@@ -1,4 +1,4 @@
-# Quyền riêng tư & dữ liệu — DuDu × UTH (v0.3.0, Learning Hub)
+# Quyền riêng tư & dữ liệu — DuDu × UTH (v0.3.1, Learning Hub)
 
 > **Tóm tắt một câu:** DuDu × UTH là ứng dụng desktop **local-first**. Dữ liệu học tập nằm trên máy bạn; app **không có máy chủ riêng, không telemetry, không quảng cáo**. App chỉ nói chuyện với `courses.ut.edu.vn` khi bạn đăng nhập/đồng bộ/clone học liệu. Nếu bạn chọn **Ghi nhớ đăng nhập**, tài khoản UTH (gồm mật khẩu) được lưu **mã hoá bằng Windows DPAPI** trong thư mục dữ liệu app; nếu không chọn, mật khẩu không được lưu. Từ **v3**, app có thể tải học liệu/bài tập về `userData/uth-materials/` và lưu ghi chú, đánh dấu, checklist, lịch sử ôn, phiên tập trung trên máy — **không upload, không nộp bài/gửi tin thay bạn**.
 >

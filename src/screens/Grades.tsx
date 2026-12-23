@@ -16,6 +16,8 @@ type GradeFilter = 'all' | 'low' | 'pending' | 'graded';
 interface GradeRecord extends LowAssessment {
   weight: number;
   graded: boolean;
+  /** Đầu điểm đã chấm nhưng UTH để trọng số 0 (không tính GPA). */
+  outsideWeight: boolean;
 }
 
 const KIND_LABEL: Record<string, string> = {
@@ -30,6 +32,7 @@ const KIND_LABEL: Record<string, string> = {
 
 export function Grades({ snapshot }: { snapshot: Snapshot }) {
   const [filter, setFilter] = useState<GradeFilter>('all');
+  const [courseFilter, setCourseFilter] = useState<string>('all');
   const stats = useMemo(() => statsMap(snapshot), [snapshot]);
   const gpa = useMemo(() => computeGpa(snapshot, stats), [snapshot, stats]);
   const allLows = useMemo(() => getLowAssessments(snapshot), [snapshot]);
@@ -40,8 +43,11 @@ export function Grades({ snapshot }: { snapshot: Snapshot }) {
     const out: GradeRecord[] = [];
     for (const course of snapshot.courses) {
       for (const a of course.assessments) {
-        if (a.weight <= 0) continue;
         const score10 = assessmentScore10(a);
+        const outsideWeight = a.weight <= 0;
+        // Giữ đầu điểm ngoài trọng số nếu đã có điểm (vd quiz/bài tập tự học) để không "mất" điểm đã làm;
+        // đầu điểm ngoài trọng số chưa chấm vẫn ẩn cho gọn.
+        if (outsideWeight && score10 == null) continue;
         out.push({
           courseId: course.id,
           courseName: course.shortName || course.name,
@@ -50,6 +56,7 @@ export function Grades({ snapshot }: { snapshot: Snapshot }) {
           score10: score10 ?? 0,
           weight: a.weight,
           graded: score10 != null,
+          outsideWeight,
         });
       }
     }
@@ -63,24 +70,43 @@ export function Grades({ snapshot }: { snapshot: Snapshot }) {
       ? graded.reduce((sum, r) => sum + r.score10 * r.weight, 0) / graded.reduce((sum, r) => sum + r.weight, 0)
       : null;
 
+  const courseOptions = useMemo(
+    () =>
+      snapshot.courses
+        .map((course) => ({
+          id: course.id,
+          label: course.shortName || course.name,
+          count: records.filter((r) => r.courseId === course.id).length,
+        }))
+        .filter((option) => option.count > 0),
+    [snapshot.courses, records],
+  );
+  const scopedRecords = courseFilter === 'all' ? records : records.filter((r) => r.courseId === courseFilter);
+  const scopedGraded = scopedRecords.filter((r) => r.graded);
+  const scopedPending = scopedRecords.filter((r) => !r.graded);
+  const scopedLows = courseFilter === 'all' ? allLows : allLows.filter((row) => row.courseId === courseFilter);
+
   const filters: Array<{ value: GradeFilter; label: string; count: number }> = [
-    { value: 'all', label: 'Tất cả', count: records.length },
-    { value: 'low', label: `Dưới ${threshold.toFixed(1)}`, count: allLows.length },
-    { value: 'graded', label: 'Đã chấm', count: graded.length },
-    { value: 'pending', label: 'Chưa có điểm', count: pending.length },
+    { value: 'all', label: 'Tất cả', count: scopedRecords.length },
+    { value: 'low', label: `Dưới ${threshold.toFixed(1)}`, count: scopedLows.length },
+    { value: 'graded', label: 'Đã chấm', count: scopedGraded.length },
+    { value: 'pending', label: 'Chưa có điểm', count: scopedPending.length },
   ];
 
-  const visible = records
+  const visible = scopedRecords
     .filter((r) => {
       if (filter === 'all') return true;
-      if (filter === 'low') return r.graded && r.score10 < threshold;
+      if (filter === 'low') return r.graded && r.weight > 0 && r.score10 < threshold;
       if (filter === 'graded') return r.graded;
       return !r.graded;
     })
     .sort((a, b) => {
       if (filter === 'all') {
         if (a.graded !== b.graded) return a.graded ? -1 : 1;
-        if (a.graded) return a.score10 - b.score10;
+        if (a.graded) {
+          if ((a.weight > 0) !== (b.weight > 0)) return a.weight > 0 ? -1 : 1;
+          return a.score10 - b.score10;
+        }
       }
       return 0;
     });
@@ -185,7 +211,30 @@ export function Grades({ snapshot }: { snapshot: Snapshot }) {
         <div className="section-head">
           <div>
             <h2 className="section-title">Tất cả đầu điểm</h2>
-            <p className="section-sub">Gồm các đầu điểm có trọng số trong học kỳ.</p>
+            <p className="section-sub">Gồm đầu điểm có trọng số và đầu điểm đã chấm ngoài trọng số (không tính GPA).</p>
+          </div>
+        </div>
+        <div className="grade-records-toolbar">
+          <div className="grade-course-filter">
+            <label htmlFor="grade-course-select">Lọc theo môn</label>
+            <select
+              id="grade-course-select"
+              aria-label="Lọc đầu điểm theo môn"
+              value={courseFilter}
+              onChange={(event) => setCourseFilter(event.target.value)}
+            >
+              <option value="all">Tất cả môn ({records.length})</option>
+              {courseOptions.map((option) => (
+                <option key={option.id} value={option.id}>
+                  {option.label} ({option.count})
+                </option>
+              ))}
+            </select>
+            {courseFilter !== 'all' && (
+              <button type="button" className="grade-course-clear" onClick={() => setCourseFilter('all')}>
+                Xoá lọc
+              </button>
+            )}
           </div>
           <div className="filter-tabs" role="tablist" aria-label="Lọc đầu điểm">
             {filters.map((item) => (
@@ -205,7 +254,7 @@ export function Grades({ snapshot }: { snapshot: Snapshot }) {
         <div className="grade-records">
           {visible.map((record) => {
             const score10 = record.graded ? record.score10 : null;
-            const low = score10 != null && score10 < threshold;
+            const low = !record.outsideWeight && score10 != null && score10 < threshold;
             const overduePending =
               score10 == null &&
               record.assessment.status !== 'missing' &&
@@ -225,7 +274,10 @@ export function Grades({ snapshot }: { snapshot: Snapshot }) {
                 </div>
                 <div className="grade-record-name">
                   <strong>{record.assessment.name}</strong>
-                  <small>{KIND_LABEL[record.assessment.kind] ?? 'Khác'} · Trọng số {record.weight}%</small>
+                  <small>
+                    {KIND_LABEL[record.assessment.kind] ?? 'Khác'} ·{' '}
+                    {record.outsideWeight ? 'Ngoài trọng số' : `Trọng số ${record.weight}%`}
+                  </small>
                 </div>
                 <div className="grade-record-score">
                   {score10 == null ? (
@@ -233,9 +285,13 @@ export function Grades({ snapshot }: { snapshot: Snapshot }) {
                   ) : (
                     <>
                       <strong>{score10.toFixed(1)}</strong><small>/10</small>
-                      <span className={cx('grade-record-badge', low ? 'bad' : 'good')}>
-                        {low ? 'Điểm thấp' : 'Ổn'}
-                      </span>
+                      {record.outsideWeight ? (
+                        <span className="grade-record-badge neutral">Không tính GPA</span>
+                      ) : (
+                        <span className={cx('grade-record-badge', low ? 'bad' : 'good')}>
+                          {low ? 'Điểm thấp' : 'Ổn'}
+                        </span>
+                      )}
                     </>
                   )}
                 </div>
